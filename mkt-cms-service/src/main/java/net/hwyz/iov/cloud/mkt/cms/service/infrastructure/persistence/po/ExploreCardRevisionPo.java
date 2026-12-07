@@ -12,13 +12,13 @@ import java.io.Serializable;
 import java.time.Instant;
 
 /**
- * 探索页 Banner 修订持久化对象。
+ * 探索页卡片修订持久化对象。
  *
  * @author hwyz_leo
  */
 @Data
-@TableName("cms_explore_banner_revision")
-public class ExploreBannerRevisionPo implements Serializable {
+@TableName("cms_explore_card_revision")
+public class ExploreCardRevisionPo implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
@@ -28,8 +28,8 @@ public class ExploreBannerRevisionPo implements Serializable {
     @TableField("revision_id")
     private String revisionId;
 
-    @TableField("banner_id")
-    private String bannerId;
+    @TableField("card_id")
+    private String cardId;
 
     @TableField("revision_no")
     private Integer revisionNo;
@@ -37,23 +37,26 @@ public class ExploreBannerRevisionPo implements Serializable {
     @TableField("status")
     private String status;
 
-    @TableField("title")
-    private String title;
+    @TableField("name")
+    private String name;
 
-    @TableField("image_url")
-    private String imageUrl;
+    @TableField("summary")
+    private String summary;
 
-    @TableField("image_width")
-    private Integer imageWidth;
+    @TableField("cover_url")
+    private String coverUrl;
 
-    @TableField("image_height")
-    private Integer imageHeight;
+    @TableField("cover_width")
+    private Integer coverWidth;
 
-    @TableField("image_mime")
-    private String imageMime;
+    @TableField("cover_height")
+    private Integer coverHeight;
 
-    @TableField("image_size")
-    private Long imageSize;
+    @TableField("cover_mime")
+    private String coverMime;
+
+    @TableField("cover_size")
+    private Long coverSize;
 
     @TableField("target_type")
     private String targetType;
@@ -72,9 +75,6 @@ public class ExploreBannerRevisionPo implements Serializable {
 
     @TableField("target_params")
     private String targetParams;
-
-    @TableField("default_sort_no")
-    private Integer defaultSortNo;
 
     @TableField("content_hash")
     private String contentHash;

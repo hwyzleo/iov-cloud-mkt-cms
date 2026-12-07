@@ -12,21 +12,21 @@ import java.io.Serializable;
 import java.time.Instant;
 
 /**
- * 探索页 Banner 根实体持久化对象。
+ * 探索页卡片根实体持久化对象。
  *
  * @author hwyz_leo
  */
 @Data
-@TableName("cms_explore_banner")
-public class ExploreBannerPo implements Serializable {
+@TableName("cms_explore_card")
+public class ExploreCardPo implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @TableField("banner_id")
-    private String bannerId;
+    @TableField("card_id")
+    private String cardId;
 
     @TableField("status")
     private String status;

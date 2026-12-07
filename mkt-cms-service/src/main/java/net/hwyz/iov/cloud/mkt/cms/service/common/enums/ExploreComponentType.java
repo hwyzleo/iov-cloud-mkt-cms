@@ -6,22 +6,18 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
 /**
  * 探索页组件类型。
  * <p>
- * MKT-CMS-DSN-CR-003 §4.1 / D-011：首版固定三类组件，每类组件每页最多一个，使用显式排序；
- * 不开放通用低代码 Schema 或可执行自定义组件。
+ * MKT-CMS-DSN-CR-006 §19.3 / D-021：内容类型与展示样式解耦，卡片统一使用 {@link #CARD_GRID}，
+ * 具体展示形态由组件样式（CAROUSEL / ADAPTIVE_GRID / HORIZONTAL_SCROLL / IMAGE_TEXT_LIST）决定；
+ * 原 BANNER_CAROUSEL / TOPIC_GRID 组件类型已废弃。
  *
  * @author hwyz_leo
  */
 public enum ExploreComponentType {
 
     /**
-     * Banner 轮播
+     * 卡片组件（轮播 / 自适应网格 / 横向滑动 / 左图右文由 style 决定）
      */
-    BANNER_CAROUSEL,
-
-    /**
-     * 专题网格（四列）
-     */
-    TOPIC_GRID,
+    CARD_GRID,
 
     /**
      * 文章信息流

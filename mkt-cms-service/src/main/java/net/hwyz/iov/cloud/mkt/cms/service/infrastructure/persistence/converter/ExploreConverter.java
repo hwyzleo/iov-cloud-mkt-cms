@@ -11,8 +11,9 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.util.ExploreJson;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBanner;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBannerRevision;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannel;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannelRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
@@ -22,13 +23,11 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageCurrent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopic;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicItem;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreArticlePo;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreArticleRevisionPo;
-import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreBannerPo;
-import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreBannerRevisionPo;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreCardItemPo;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreCardPo;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreCardRevisionPo;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreChannelPo;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreChannelRevisionPo;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreOperationPo;
@@ -36,9 +35,6 @@ import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreP
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExplorePageCurrentPo;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExplorePageItemPo;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExplorePagePo;
-import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreTopicItemPo;
-import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreTopicPo;
-import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.persistence.po.ExploreTopicRevisionPo;
 import org.springframework.util.StringUtils;
 
 import java.util.LinkedHashMap;
@@ -222,10 +218,10 @@ public final class ExploreConverter {
                 .build();
     }
 
-    public static ExploreTopicPo fromDomain(ExploreTopic domain) {
-        ExploreTopicPo po = new ExploreTopicPo();
+    public static ExploreCardPo fromDomain(ExploreCard domain) {
+        ExploreCardPo po = new ExploreCardPo();
         po.setId(domain.getId());
-        po.setTopicId(domain.getTopicId());
+        po.setCardId(domain.getCardId());
         po.setStatus(domain.getStatus() == null ? null : domain.getStatus().name());
         po.setCurrentRevisionId(domain.getCurrentRevisionId());
         po.setLockVersion(domain.getLockVersion());
@@ -236,10 +232,10 @@ public final class ExploreConverter {
         return po;
     }
 
-    public static ExploreTopic toDomain(ExploreTopicPo po) {
-        return ExploreTopic.builder()
+    public static ExploreCard toDomain(ExploreCardPo po) {
+        return ExploreCard.builder()
                 .id(po.getId())
-                .topicId(po.getTopicId())
+                .cardId(po.getCardId())
                 .status(po.getStatus() == null ? null : ExploreContentStatus.valueOf(po.getStatus()))
                 .currentRevisionId(po.getCurrentRevisionId())
                 .lockVersion(po.getLockVersion() == null ? 0 : po.getLockVersion())
@@ -250,11 +246,11 @@ public final class ExploreConverter {
                 .build();
     }
 
-    public static ExploreTopicRevisionPo fromDomain(ExploreTopicRevision domain) {
-        ExploreTopicRevisionPo po = new ExploreTopicRevisionPo();
+    public static ExploreCardRevisionPo fromDomain(ExploreCardRevision domain) {
+        ExploreCardRevisionPo po = new ExploreCardRevisionPo();
         po.setId(domain.getId());
         po.setRevisionId(domain.getRevisionId());
-        po.setTopicId(domain.getTopicId());
+        po.setCardId(domain.getCardId());
         po.setRevisionNo(domain.getRevisionNo());
         po.setStatus(domain.getStatus() == null ? null : domain.getStatus().name());
         po.setName(domain.getName());
@@ -270,11 +266,11 @@ public final class ExploreConverter {
         return po;
     }
 
-    public static ExploreTopicRevision toDomain(ExploreTopicRevisionPo po) {
-        return ExploreTopicRevision.builder()
+    public static ExploreCardRevision toDomain(ExploreCardRevisionPo po) {
+        return ExploreCardRevision.builder()
                 .id(po.getId())
                 .revisionId(po.getRevisionId())
-                .topicId(po.getTopicId())
+                .cardId(po.getCardId())
                 .revisionNo(po.getRevisionNo() == null ? 0 : po.getRevisionNo())
                 .status(po.getStatus() == null ? null : ExploreRevisionStatus.valueOf(po.getStatus()))
                 .name(po.getName())
@@ -292,10 +288,10 @@ public final class ExploreConverter {
                 .build();
     }
 
-    public static ExploreTopicItemPo fromDomain(ExploreTopicItem domain) {
-        ExploreTopicItemPo po = new ExploreTopicItemPo();
+    public static ExploreCardItemPo fromDomain(ExploreCardItem domain) {
+        ExploreCardItemPo po = new ExploreCardItemPo();
         po.setId(domain.getId());
-        po.setTopicRevisionId(domain.getTopicRevisionId());
+        po.setCardRevisionId(domain.getCardRevisionId());
         po.setArticleRevisionId(domain.getArticleRevisionId());
         po.setSortNo(domain.getSortNo());
         po.setDisplaySnapshot(domain.getDisplaySnapshot() == null ? null
@@ -307,83 +303,13 @@ public final class ExploreConverter {
         return po;
     }
 
-    public static ExploreTopicItem toDomain(ExploreTopicItemPo po) {
-        return ExploreTopicItem.builder()
+    public static ExploreCardItem toDomain(ExploreCardItemPo po) {
+        return ExploreCardItem.builder()
                 .id(po.getId())
-                .topicRevisionId(po.getTopicRevisionId())
+                .cardRevisionId(po.getCardRevisionId())
                 .articleRevisionId(po.getArticleRevisionId())
                 .sortNo(po.getSortNo() == null ? 0 : po.getSortNo())
                 .displaySnapshot(ExploreJson.readMap(po.getDisplaySnapshot()))
-                .createBy(po.getCreateBy())
-                .createTime(po.getCreateTime())
-                .modifyBy(po.getModifyBy())
-                .modifyTime(po.getModifyTime())
-                .build();
-    }
-
-    public static ExploreBannerPo fromDomain(ExploreBanner domain) {
-        ExploreBannerPo po = new ExploreBannerPo();
-        po.setId(domain.getId());
-        po.setBannerId(domain.getBannerId());
-        po.setStatus(domain.getStatus() == null ? null : domain.getStatus().name());
-        po.setCurrentRevisionId(domain.getCurrentRevisionId());
-        po.setLockVersion(domain.getLockVersion());
-        po.setCreateBy(domain.getCreateBy());
-        po.setCreateTime(domain.getCreateTime());
-        po.setModifyBy(domain.getModifyBy());
-        po.setModifyTime(domain.getModifyTime());
-        return po;
-    }
-
-    public static ExploreBanner toDomain(ExploreBannerPo po) {
-        return ExploreBanner.builder()
-                .id(po.getId())
-                .bannerId(po.getBannerId())
-                .status(po.getStatus() == null ? null : ExploreContentStatus.valueOf(po.getStatus()))
-                .currentRevisionId(po.getCurrentRevisionId())
-                .lockVersion(po.getLockVersion() == null ? 0 : po.getLockVersion())
-                .createBy(po.getCreateBy())
-                .createTime(po.getCreateTime())
-                .modifyBy(po.getModifyBy())
-                .modifyTime(po.getModifyTime())
-                .build();
-    }
-
-    public static ExploreBannerRevisionPo fromDomain(ExploreBannerRevision domain) {
-        ExploreBannerRevisionPo po = new ExploreBannerRevisionPo();
-        po.setId(domain.getId());
-        po.setRevisionId(domain.getRevisionId());
-        po.setBannerId(domain.getBannerId());
-        po.setRevisionNo(domain.getRevisionNo());
-        po.setStatus(domain.getStatus() == null ? null : domain.getStatus().name());
-        po.setTitle(domain.getTitle());
-        putImage(po, domain.getImage());
-        putTarget(po, domain.getTarget());
-        po.setDefaultSortNo(domain.getDefaultSortNo());
-        po.setContentHash(domain.getContentHash());
-        po.setPublishedAt(domain.getPublishedAt());
-        po.setCreateBy(domain.getCreateBy());
-        po.setCreateTime(domain.getCreateTime());
-        po.setModifyBy(domain.getModifyBy());
-        po.setModifyTime(domain.getModifyTime());
-        return po;
-    }
-
-    public static ExploreBannerRevision toDomain(ExploreBannerRevisionPo po) {
-        return ExploreBannerRevision.builder()
-                .id(po.getId())
-                .revisionId(po.getRevisionId())
-                .bannerId(po.getBannerId())
-                .revisionNo(po.getRevisionNo() == null ? 0 : po.getRevisionNo())
-                .status(po.getStatus() == null ? null : ExploreRevisionStatus.valueOf(po.getStatus()))
-                .title(po.getTitle())
-                .image(image(po.getImageUrl(), po.getImageWidth(), po.getImageHeight(),
-                        po.getImageMime(), po.getImageSize()))
-                .target(target(po.getTargetType(), po.getTargetRefId(), po.getTargetRevisionId(),
-                        po.getTargetUrl(), po.getTargetRouteCode(), po.getTargetParams()))
-                .defaultSortNo(po.getDefaultSortNo() == null ? 0 : po.getDefaultSortNo())
-                .contentHash(po.getContentHash())
-                .publishedAt(po.getPublishedAt())
                 .createBy(po.getCreateBy())
                 .createTime(po.getCreateTime())
                 .modifyBy(po.getModifyBy())
@@ -568,7 +494,7 @@ public final class ExploreConverter {
         po.setCoverSize(image.getSize());
     }
 
-    private static void putImage(ExploreTopicRevisionPo po, ExploreImage image) {
+    private static void putImage(ExploreCardRevisionPo po, ExploreImage image) {
         if (image == null) {
             return;
         }
@@ -579,31 +505,7 @@ public final class ExploreConverter {
         po.setCoverSize(image.getSize());
     }
 
-    private static void putImage(ExploreBannerRevisionPo po, ExploreImage image) {
-        if (image == null) {
-            return;
-        }
-        po.setImageUrl(image.getUrl());
-        po.setImageWidth(image.getWidth());
-        po.setImageHeight(image.getHeight());
-        po.setImageMime(image.getMime());
-        po.setImageSize(image.getSize());
-    }
-
-    private static void putTarget(ExploreTopicRevisionPo po, ExploreTarget target) {
-        if (target == null) {
-            return;
-        }
-        po.setTargetType(target.getType() == null ? null : target.getType().name());
-        po.setTargetRefId(target.getRefId());
-        po.setTargetRevisionId(target.getRevisionId());
-        po.setTargetUrl(target.getUrl());
-        po.setTargetRouteCode(target.getRouteCode());
-        po.setTargetParams(target.getParams() == null || target.getParams().isEmpty()
-                ? null : ExploreJson.write(target.getParams()));
-    }
-
-    private static void putTarget(ExploreBannerRevisionPo po, ExploreTarget target) {
+    private static void putTarget(ExploreCardRevisionPo po, ExploreTarget target) {
         if (target == null) {
             return;
         }

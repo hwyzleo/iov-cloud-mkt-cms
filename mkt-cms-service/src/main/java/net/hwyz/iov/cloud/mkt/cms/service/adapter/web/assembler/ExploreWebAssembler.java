@@ -1,7 +1,7 @@
 package net.hwyz.iov.cloud.mkt.cms.service.adapter.web.assembler;
 
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreArticleRequest;
-import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreBannerRequest;
+import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreCardRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreChannelCreateRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreChannelPublishRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreChannelUpdateRequest;
@@ -10,36 +10,31 @@ import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreImageReq
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExplorePagePublishRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExplorePageSaveRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreTargetRequest;
-import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreTopicRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreArticleCmd;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreBannerCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreCardCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreChannelCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreChannelPublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePagePublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePageSaveCmd;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreTopicCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleView;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreBannerView;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreCardView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreChannelView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreComponentData;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExplorePageData;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExplorePublishResult;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreTopicView;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreImageLayout;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBanner;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBannerRevision;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannelRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopic;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicItem;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRevision;
 
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -115,9 +110,9 @@ public final class ExploreWebAssembler {
                 .build();
     }
 
-    public static ExploreTopicCmd toCmd(String topicId, ExploreTopicRequest request, String operator) {
-        return ExploreTopicCmd.builder()
-                .topicId(topicId)
+    public static ExploreCardCmd toCmd(String cardId, ExploreCardRequest request, String operator) {
+        return ExploreCardCmd.builder()
+                .cardId(cardId)
                 .name(request.getName())
                 .summary(request.getSummary())
                 .cover(toImage(request.getCover()))
@@ -125,18 +120,6 @@ public final class ExploreWebAssembler {
                         .map(ExploreWebAssembler::toImage).toList())
                 .target(toTarget(request.getTarget()))
                 .articleRevisionIds(request.getArticleRevisionIds())
-                .lockVersion(request.getLockVersion())
-                .operator(operator)
-                .build();
-    }
-
-    public static ExploreBannerCmd toCmd(String bannerId, ExploreBannerRequest request, String operator) {
-        return ExploreBannerCmd.builder()
-                .bannerId(bannerId)
-                .title(request.getTitle())
-                .image(toImage(request.getImage()))
-                .target(toTarget(request.getTarget()))
-                .defaultSortNo(request.getDefaultSortNo())
                 .lockVersion(request.getLockVersion())
                 .operator(operator)
                 .build();
@@ -219,7 +202,7 @@ public final class ExploreWebAssembler {
         }
         ExploreTargetType type = ExploreTargetType.parse(request.getType());
         String refId = type == ExploreTargetType.ARTICLE ? request.getArticleId()
-                : type == ExploreTargetType.TOPIC ? request.getTopicId() : null;
+                : type == ExploreTargetType.CARD ? request.getCardId() : null;
         return ExploreTarget.builder()
                 .type(type)
                 .refId(refId)
@@ -269,20 +252,12 @@ public final class ExploreWebAssembler {
         return articleBase(data);
     }
 
-    public static Map<String, Object> toTopicListView(ExploreTopicView data) {
-        return topicBase(data, false);
+    public static Map<String, Object> toCardListView(ExploreCardView data) {
+        return cardBase(data, false);
     }
 
-    public static Map<String, Object> toTopicView(ExploreTopicView data) {
-        return topicBase(data, true);
-    }
-
-    public static Map<String, Object> toBannerListView(ExploreBannerView data) {
-        return bannerBase(data);
-    }
-
-    public static Map<String, Object> toBannerView(ExploreBannerView data) {
-        return bannerBase(data);
+    public static Map<String, Object> toCardView(ExploreCardView data) {
+        return cardBase(data, true);
     }
 
     public static Map<String, Object> toDraftView(ExplorePageData data) {
@@ -366,65 +341,43 @@ public final class ExploreWebAssembler {
         return view;
     }
 
-    private static Map<String, Object> topicBase(ExploreTopicView data, boolean includeItems) {
-        ExploreTopic topic = data.getTopic();
-        ExploreTopicRevision revision = data.getRevision();
+    private static Map<String, Object> cardBase(ExploreCardView data, boolean includeItems) {
+        ExploreCard card = data.getCard();
+        ExploreCardRevision revision = data.getRevision();
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("topicId", topic.getTopicId());
-        view.put("status", topic.getStatus() == null ? null : topic.getStatus().name());
-        view.put("currentRevisionId", topic.getCurrentRevisionId());
-        view.put("lockVersion", topic.getLockVersion());
+        view.put("cardId", card.getCardId());
+        view.put("status", card.getStatus() == null ? null : card.getStatus().name());
+        view.put("currentRevisionId", card.getCurrentRevisionId());
+        view.put("lockVersion", card.getLockVersion());
         view.put("revisionId", revision == null ? null : revision.getRevisionId());
         view.put("revisionNo", revision == null ? null : revision.getRevisionNo());
         view.put("revisionStatus", revision == null || revision.getStatus() == null
                 ? null : revision.getStatus().name());
         view.put("name", revision == null ? null : revision.getName());
         view.put("summary", revision == null ? null : revision.getSummary());
-        List<ExploreImage> images = topicImages(revision);
+        List<ExploreImage> images = cardImages(revision);
         view.put("cover", image(images.isEmpty() ? null : images.get(0)));
-        view.put("images", images.stream().map(ExploreWebAssembler::topicImage).toList());
+        view.put("images", images.stream().map(ExploreWebAssembler::cardImage).toList());
         view.put("imageCount", images.size());
         view.put("imageLayout", ExploreImageLayout.of(images.size()));
         view.put("target", revision == null || revision.getTarget() == null
                 ? null : revision.getTarget().toView());
         view.put("publishedAt", revision == null ? null : iso(revision.getPublishedAt()));
-        view.put("updatedAt", iso(topic.getModifyTime()));
+        view.put("updatedAt", iso(card.getModifyTime()));
         if (includeItems) {
             List<Map<String, Object>> items = new ArrayList<>();
             int index = 0;
-            for (ExploreTopicItem item : data.getItems()) {
+            for (ExploreCardItem item : data.getItems()) {
                 index++;
-                Map<String, Object> card = item.getDisplaySnapshot() == null
+                Map<String, Object> entry = item.getDisplaySnapshot() == null
                         ? new LinkedHashMap<>() : new LinkedHashMap<>(item.getDisplaySnapshot());
-                card.put("articleRevisionId", item.getArticleRevisionId());
-                card.put("sortNo", item.getSortNo());
-                card.put("rowNo", index);
-                items.add(card);
+                entry.put("articleRevisionId", item.getArticleRevisionId());
+                entry.put("sortNo", item.getSortNo());
+                entry.put("rowNo", index);
+                items.add(entry);
             }
             view.put("items", items);
         }
-        return view;
-    }
-
-    private static Map<String, Object> bannerBase(ExploreBannerView data) {
-        ExploreBanner banner = data.getBanner();
-        ExploreBannerRevision revision = data.getRevision();
-        Map<String, Object> view = new LinkedHashMap<>();
-        view.put("bannerId", banner.getBannerId());
-        view.put("status", banner.getStatus() == null ? null : banner.getStatus().name());
-        view.put("currentRevisionId", banner.getCurrentRevisionId());
-        view.put("lockVersion", banner.getLockVersion());
-        view.put("revisionId", revision == null ? null : revision.getRevisionId());
-        view.put("revisionNo", revision == null ? null : revision.getRevisionNo());
-        view.put("revisionStatus", revision == null || revision.getStatus() == null
-                ? null : revision.getStatus().name());
-        view.put("title", revision == null ? null : revision.getTitle());
-        view.put("image", image(revision == null ? null : revision.getImage()));
-        view.put("target", revision == null || revision.getTarget() == null
-                ? null : revision.getTarget().toView());
-        view.put("defaultSortNo", revision == null ? null : revision.getDefaultSortNo());
-        view.put("publishedAt", revision == null ? null : iso(revision.getPublishedAt()));
-        view.put("updatedAt", iso(banner.getModifyTime()));
         return view;
     }
 
@@ -470,7 +423,7 @@ public final class ExploreWebAssembler {
         return images == null ? List.of() : images;
     }
 
-    private static List<ExploreImage> topicImages(ExploreTopicRevision revision) {
+    private static List<ExploreImage> cardImages(ExploreCardRevision revision) {
         if (revision == null) {
             return List.of();
         }
@@ -495,12 +448,12 @@ public final class ExploreWebAssembler {
     }
 
     /**
-     * 专题图集项：管理视图返回完整图集及每图详情可见标志
+     * 卡片图集项：管理视图返回完整图集及每图详情可见标志
      *
      * @param image 图片
      * @return 图集项
      */
-    private static Map<String, Object> topicImage(ExploreImage image) {
+    private static Map<String, Object> cardImage(ExploreImage image) {
         Map<String, Object> view = image(image);
         if (view != null) {
             view.put("showInDetail", image.detailVisible());

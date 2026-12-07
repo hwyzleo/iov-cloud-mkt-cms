@@ -31,31 +31,17 @@ public final class ExploreIdGenerator {
     }
 
     /**
-     * 专题根实体标识（et_）
+     * 卡片根实体标识（ec_）
      */
-    public static String topicId() {
-        return "et_" + IdUtil.nanoId(RANDOM_LENGTH);
+    public static String cardId() {
+        return "ec_" + IdUtil.nanoId(RANDOM_LENGTH);
     }
 
     /**
-     * 专题修订标识（etr_）
+     * 卡片修订标识（ecr_）
      */
-    public static String topicRevisionId() {
-        return "etr_" + IdUtil.nanoId(RANDOM_LENGTH);
-    }
-
-    /**
-     * Banner 根实体标识（eb_）
-     */
-    public static String bannerId() {
-        return "eb_" + IdUtil.nanoId(RANDOM_LENGTH);
-    }
-
-    /**
-     * Banner 修订标识（ebr_）
-     */
-    public static String bannerRevisionId() {
-        return "ebr_" + IdUtil.nanoId(RANDOM_LENGTH);
+    public static String cardRevisionId() {
+        return "ecr_" + IdUtil.nanoId(RANDOM_LENGTH);
     }
 
     /**

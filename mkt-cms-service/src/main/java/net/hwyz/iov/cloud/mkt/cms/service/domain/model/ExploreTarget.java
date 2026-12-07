@@ -13,7 +13,7 @@ import java.util.Map;
  * 探索页跳转目标（判别联合）。
  * <p>
  * MKT-CMS-DSN-CR-003 §4.2 / D-012：ARTICLE 必须有 articleId + revisionId；
- * TOPIC 必须有 topicId + revisionId；H5 必须有白名单 origin 的绝对 HTTPS URL；
+ * CARD 必须有 cardId + revisionId；H5 必须有白名单 origin 的绝对 HTTPS URL；
  * NATIVE 必须有元数据下发的 routeCode 与受控参数键。
  *
  * @author hwyz_leo
@@ -27,12 +27,12 @@ public class ExploreTarget {
     private ExploreTargetType type;
 
     /**
-     * ARTICLE / TOPIC 目标业务标识
+     * ARTICLE / CARD 目标业务标识
      */
     private String refId;
 
     /**
-     * ARTICLE / TOPIC 目标修订标识
+     * ARTICLE / CARD 目标修订标识
      */
     private String revisionId;
 
@@ -67,8 +67,8 @@ public class ExploreTarget {
                 view.put("articleId", refId);
                 view.put("revisionId", revisionId);
             }
-            case TOPIC -> {
-                view.put("topicId", refId);
+            case CARD -> {
+                view.put("cardId", refId);
                 view.put("revisionId", revisionId);
             }
             case H5 -> view.put("url", url);

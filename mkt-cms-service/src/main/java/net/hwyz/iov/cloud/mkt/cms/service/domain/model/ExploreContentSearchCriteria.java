@@ -4,7 +4,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 探索页专题/Banner 管理检索条件（空串视为不过滤）。
+ * 探索页卡片/文章管理检索条件（空串视为不过滤）。
  *
  * @author hwyz_leo
  */

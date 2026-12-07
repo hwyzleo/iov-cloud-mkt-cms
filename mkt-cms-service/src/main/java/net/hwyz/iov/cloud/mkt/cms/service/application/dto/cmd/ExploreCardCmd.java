@@ -5,24 +5,30 @@ import lombok.Getter;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
 
+import java.util.List;
+
 /**
- * 探索页 Banner 新建/修改命令。
+ * 探索页卡片新建/修改命令（文章顺序即列表顺序）。
  *
  * @author hwyz_leo
  */
 @Getter
 @Builder
-public class ExploreBannerCmd {
+public class ExploreCardCmd {
 
-    private final String bannerId;
+    private final String cardId;
 
-    private final String title;
+    private final String name;
 
-    private final ExploreImage image;
+    private final String summary;
+
+    private final ExploreImage cover;
+
+    private final List<ExploreImage> images;
 
     private final ExploreTarget target;
 
-    private final Integer defaultSortNo;
+    private final List<String> articleRevisionIds;
 
     private final Integer lockVersion;
 

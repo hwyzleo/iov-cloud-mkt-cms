@@ -9,7 +9,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreContentStatus;
 import java.time.Instant;
 
 /**
- * 探索页 Banner 根实体。
+ * 探索页卡片根实体。
  *
  * @author hwyz_leo
  */
@@ -17,11 +17,11 @@ import java.time.Instant;
 @Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
-public class ExploreBanner {
+public class ExploreCard {
 
     private Long id;
 
-    private String bannerId;
+    private String cardId;
 
     private ExploreContentStatus status;
 
@@ -38,16 +38,16 @@ public class ExploreBanner {
     private Instant modifyTime;
 
     /**
-     * 新建 Banner 根实体
+     * 新建卡片根实体
      *
-     * @param bannerId Banner 标识
+     * @param cardId  卡片标识
      * @param operator 操作人
      * @param now      服务端时间
      * @return 根实体
      */
-    public static ExploreBanner create(String bannerId, String operator, Instant now) {
-        return ExploreBanner.builder()
-                .bannerId(bannerId)
+    public static ExploreCard create(String cardId, String operator, Instant now) {
+        return ExploreCard.builder()
+                .cardId(cardId)
                 .status(ExploreContentStatus.PUBLISHED)
                 .lockVersion(0)
                 .createBy(operator)
@@ -65,7 +65,7 @@ public class ExploreBanner {
      * @param now        服务端时间
      * @return 更新后的根实体
      */
-    public ExploreBanner published(String revisionId, String operator, Instant now) {
+    public ExploreCard published(String revisionId, String operator, Instant now) {
         return toBuilder()
                 .status(ExploreContentStatus.PUBLISHED)
                 .currentRevisionId(revisionId)
@@ -82,7 +82,7 @@ public class ExploreBanner {
      * @param now      服务端时间
      * @return 更新后的根实体
      */
-    public ExploreBanner offline(String operator, Instant now) {
+    public ExploreCard offline(String operator, Instant now) {
         return toBuilder()
                 .status(ExploreContentStatus.OFFLINE)
                 .lockVersion(lockVersion + 1)
@@ -98,7 +98,7 @@ public class ExploreBanner {
      * @param now      服务端时间
      * @return 更新后的根实体
      */
-    public ExploreBanner touched(String operator, Instant now) {
+    public ExploreCard touched(String operator, Instant now) {
         return toBuilder()
                 .lockVersion(lockVersion + 1)
                 .modifyBy(operator)

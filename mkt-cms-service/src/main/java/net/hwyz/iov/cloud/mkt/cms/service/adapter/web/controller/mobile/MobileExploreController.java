@@ -107,20 +107,20 @@ public class MobileExploreController {
     }
 
     /**
-     * 专题详情（指定已发布修订 + 稳定分页文章）
+     * 卡片详情（指定已发布修订 + 稳定分页文章）
      *
-     * @param topicId    专题标识
+     * @param cardId     卡片标识
      * @param revisionId 修订标识
      * @param cursor     不透明游标
      * @param pageSize   页大小
-     * @return 专题详情
+     * @return 卡片详情
      */
-    @GetMapping("/topics/{topicId}/revisions/{revisionId}")
-    public ApiResponse<Map<String, Object>> topicDetail(
-            @PathVariable("topicId") String topicId,
+    @GetMapping("/cards/{cardId}/revisions/{revisionId}")
+    public ApiResponse<Map<String, Object>> cardDetail(
+            @PathVariable("cardId") String cardId,
             @PathVariable("revisionId") String revisionId,
             @RequestParam(value = "cursor", required = false) String cursor,
             @RequestParam(value = "pageSize", required = false) Integer pageSize) {
-        return ApiResponse.ok(mobileQueryAppService.topicDetail(topicId, revisionId, cursor, pageSize));
+        return ApiResponse.ok(mobileQueryAppService.cardDetail(cardId, revisionId, cursor, pageSize));
     }
 }

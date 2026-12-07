@@ -13,7 +13,9 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBanner;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannel;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannelRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
@@ -22,17 +24,13 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageView;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopic;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicItem;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreArticleRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreBannerRepository;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreCardRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreChannelRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExplorePageRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreTopicRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCursorCodec;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreImageLayout;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreTopicGallery;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCardGallery;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ExploreProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -64,8 +62,7 @@ public class ExploreMobileQueryAppService {
     private final ExploreChannelRepository channelRepository;
     private final ExplorePageRepository pageRepository;
     private final ExploreArticleRepository articleRepository;
-    private final ExploreTopicRepository topicRepository;
-    private final ExploreBannerRepository bannerRepository;
+    private final ExploreCardRepository cardRepository;
     private final ExplorePageContentService contentService;
     private final ExploreCursorCodec cursorCodec;
     private final ExploreProperties properties;
@@ -231,60 +228,60 @@ public class ExploreMobileQueryAppService {
     }
 
     /**
-     * 专题详情（指定已发布修订 + 稳定分页文章）
+     * 卡片详情（指定已发布修订 + 稳定分页文章）
      *
-     * @param topicId    专题标识
+     * @param cardId     卡片标识
      * @param revisionId 修订标识
      * @param cursor     不透明游标
      * @param pageSize   页大小
-     * @return 专题详情
+     * @return 卡片详情
      */
-    public Map<String, Object> topicDetail(String topicId, String revisionId, String cursor,
-                                           Integer pageSize) {
+    public Map<String, Object> cardDetail(String cardId, String revisionId, String cursor,
+                                          Integer pageSize) {
         Instant now = Instant.now(clock);
         int size = normalizePageSize(pageSize);
-        ExploreTopic topic = topicRepository.findByTopicId(topicId)
-                .orElseThrow(() -> notFound("专题不存在"));
-        if (topic.getStatus() != ExploreContentStatus.PUBLISHED) {
-            throw notFound("专题已下线");
+        ExploreCard card = cardRepository.findByCardId(cardId)
+                .orElseThrow(() -> notFound("卡片不存在"));
+        if (card.getStatus() != ExploreContentStatus.PUBLISHED) {
+            throw notFound("卡片已下线");
         }
-        ExploreTopicRevision revision = topicRepository.findRevision(revisionId)
-                .orElseThrow(() -> notFound("专题修订不存在"));
-        if (!topicId.equals(revision.getTopicId())
+        ExploreCardRevision revision = cardRepository.findRevision(revisionId)
+                .orElseThrow(() -> notFound("卡片修订不存在"));
+        if (!cardId.equals(revision.getCardId())
                 || revision.getStatus() != ExploreRevisionStatus.PUBLISHED) {
-            throw notFound("专题修订未发布");
+            throw notFound("卡片修订未发布");
         }
         Integer lastSortNo = null;
         if (StringUtils.hasText(cursor)) {
             ExploreCursor decoded = cursorCodec.decode(cursor);
-            if (!topicId.equals(decoded.getReleaseId()) || !revisionId.equals(decoded.getComponentId())) {
-                throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "游标与专题修订不匹配");
+            if (!cardId.equals(decoded.getReleaseId()) || !revisionId.equals(decoded.getComponentId())) {
+                throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "游标与卡片修订不匹配");
             }
             lastSortNo = decoded.getSortNo();
         }
-        List<ExploreTopicItem> raw = topicRepository.listItemsAfter(revisionId, lastSortNo, size + 1);
+        List<ExploreCardItem> raw = cardRepository.listItemsAfter(revisionId, lastSortNo, size + 1);
         boolean hasMore = raw.size() > size;
-        List<ExploreTopicItem> pageItems = hasMore ? raw.subList(0, size) : raw;
-        List<ExploreTopicItem> visible = visibleTopicItems(pageItems);
+        List<ExploreCardItem> pageItems = hasMore ? raw.subList(0, size) : raw;
+        List<ExploreCardItem> visible = visibleCardItems(pageItems);
         String nextCursor = hasMore
-                ? cursorCodec.encode(topicId, revisionId, raw.get(size - 1).getSortNo(), "topic")
+                ? cursorCodec.encode(cardId, revisionId, raw.get(size - 1).getSortNo(), "card")
                 : null;
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("topicId", topic.getTopicId());
+        view.put("cardId", card.getCardId());
         view.put("revisionId", revision.getRevisionId());
         view.put("name", revision.getName());
         view.put("summary", revision.getSummary());
-        List<ExploreImage> allImages = topicRepository.findRevisionImages(revision.getRevisionId());
+        List<ExploreImage> allImages = cardRepository.findRevisionImages(revision.getRevisionId());
         if (allImages.isEmpty() && revision.getCover() != null) {
             allImages = List.of(revision.getCover());
         }
-        List<ExploreImage> detailImages = ExploreTopicGallery.detailImages(allImages);
-        view.put("cover", imageView(ExploreTopicGallery.cover(allImages)));
+        List<ExploreImage> detailImages = ExploreCardGallery.detailImages(allImages);
+        view.put("cover", imageView(ExploreCardGallery.cover(allImages)));
         view.put("images", detailImages.stream().map(this::imageView).toList());
         view.put("imageCount", detailImages.size());
         view.put("imageLayout", ExploreImageLayout.of(detailImages.size()));
         view.put("target", revision.getTarget() == null ? Map.of() : revision.getTarget().toView());
-        view.put("items", visible.stream().map(ExploreTopicItem::displayView).toList());
+        view.put("items", visible.stream().map(ExploreCardItem::displayView).toList());
         view.put("hasMore", hasMore);
         if (nextCursor != null) {
             view.put("nextCursor", nextCursor);
@@ -365,21 +362,15 @@ public class ExploreMobileQueryAppService {
         Set<String> articleIds = items.stream()
                 .filter(item -> item.getItemType() == ExploreItemType.ARTICLE)
                 .map(ExplorePageItem::getRefId).collect(Collectors.toSet());
-        Set<String> topicIds = items.stream()
-                .filter(item -> item.getItemType() == ExploreItemType.TOPIC)
-                .map(ExplorePageItem::getRefId).collect(Collectors.toSet());
-        Set<String> bannerIds = items.stream()
-                .filter(item -> item.getItemType() == ExploreItemType.BANNER)
+        Set<String> cardIds = items.stream()
+                .filter(item -> item.getItemType() == ExploreItemType.CARD)
                 .map(ExplorePageItem::getRefId).collect(Collectors.toSet());
         Map<String, ExploreContentStatus> statuses = new HashMap<>();
         for (ExploreArticle article : articleRepository.findByIds(articleIds)) {
             statuses.put("ARTICLE:" + article.getArticleId(), article.getStatus());
         }
-        for (ExploreTopic topic : topicRepository.findByIds(topicIds)) {
-            statuses.put("TOPIC:" + topic.getTopicId(), topic.getStatus());
-        }
-        for (ExploreBanner banner : bannerRepository.findByIds(bannerIds)) {
-            statuses.put("BANNER:" + banner.getBannerId(), banner.getStatus());
+        for (ExploreCard card : cardRepository.findByIds(cardIds)) {
+            statuses.put("CARD:" + card.getCardId(), card.getStatus());
         }
         return items.stream()
                 .filter(item -> isInTimeRange(item, now))
@@ -388,7 +379,7 @@ public class ExploreMobileQueryAppService {
                 .collect(Collectors.toList());
     }
 
-    private List<ExploreTopicItem> visibleTopicItems(List<ExploreTopicItem> items) {
+    private List<ExploreCardItem> visibleCardItems(List<ExploreCardItem> items) {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
@@ -413,11 +404,11 @@ public class ExploreMobileQueryAppService {
 
     private Map<String, Object> componentConfig(ExploreComponentType type, Map<String, Object> config) {
         Map<String, Object> view = new LinkedHashMap<>(config);
-        if (type == ExploreComponentType.BANNER_CAROUSEL) {
-            view.putIfAbsent("intervalSeconds", 5);
-        } else if (type == ExploreComponentType.TOPIC_GRID) {
+        if (type == ExploreComponentType.CARD_GRID) {
             view.putIfAbsent("style", "ADAPTIVE_GRID");
-            if ("ADAPTIVE_GRID".equals(view.get("style"))) {
+            if ("CAROUSEL".equals(view.get("style"))) {
+                view.putIfAbsent("intervalSeconds", 5);
+            } else if ("ADAPTIVE_GRID".equals(view.get("style"))) {
                 view.putIfAbsent("columns", 4);
             }
         }

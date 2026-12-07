@@ -9,24 +9,20 @@ import net.hwyz.iov.cloud.framework.mysql.config.MyBatisMetaObjectHandler;
 import net.hwyz.iov.cloud.framework.mysql.config.MyBatisPlusConfig;
 import net.hwyz.iov.cloud.mkt.cms.service.CmsApplication;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreArticleCmd;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreBannerCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreCardCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePagePublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePageSaveCmd;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreTopicCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleView;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreBannerView;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreComponentData;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreCardView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExplorePageData;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExplorePublishResult;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreTopicView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreArticleAppService;
-import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreBannerAppService;
+import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreCardAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreMobileQueryAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExplorePageAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExplorePublishAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreScheduleTxService;
-import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreTopicAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreComponentType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreItemType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExplorePageStatus;
@@ -35,7 +31,6 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
@@ -78,12 +73,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 探索页子域真实 MySQL 集成测试（MKT-CMS-DSN-CR-003 §7 / AT-013～AT-017）。
+ * 探索页子域真实 MySQL 集成测试（MKT-CMS-DSN-CR-003 §7 / MKT-CMS-DSN-CR-006 §19.5 / AT-013～AT-032）。
  * <p>
  * 执行方式（需要本地或 CI MySQL）：
  * <pre>
  * mvn test -Dit.mysql.password=&lt;password&gt; [-Dit.mysql.username=root] \
- *          [-Dit.mysql.host=127.0.0.1] [-Dit.mysql.db=db_cms]
+ *          [-Dit.mysql.host=127.0.0.1] [-Dit.mysql.db=db_cms_explore_it]
  * </pre>
  * 未提供密码时显式跳过（不伪造通过）。调度使用可控数据库时间 + 直接调用调度事务方法，
  * 不依赖真实等待；页面发布使用真实事务、行锁与唯一键。
@@ -126,9 +121,7 @@ class ExploreFlowIT {
     @Autowired
     private ExploreArticleAppService articleAppService;
     @Autowired
-    private ExploreTopicAppService topicAppService;
-    @Autowired
-    private ExploreBannerAppService bannerAppService;
+    private ExploreCardAppService cardAppService;
     @Autowired
     private ExplorePageAppService pageAppService;
     @Autowired
@@ -151,12 +144,10 @@ class ExploreFlowIT {
         jdbcTemplate.update("DELETE FROM cms_explore_page_component");
         jdbcTemplate.update("DELETE FROM cms_explore_page_current");
         jdbcTemplate.update("DELETE FROM cms_explore_page");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_image");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_item");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_revision");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic");
-        jdbcTemplate.update("DELETE FROM cms_explore_banner_revision");
-        jdbcTemplate.update("DELETE FROM cms_explore_banner");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_image");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_item");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_revision");
+        jdbcTemplate.update("DELETE FROM cms_explore_card");
         jdbcTemplate.update("DELETE FROM cms_explore_article_revision");
         jdbcTemplate.update("DELETE FROM cms_explore_article");
         jdbcTemplate.update("DELETE FROM cms_explore_operation");
@@ -164,24 +155,20 @@ class ExploreFlowIT {
     }
 
     @Test
-    @DisplayName("AT-013：V1.1.0 建表、索引与 V1.1.1 三频道预置")
+    @DisplayName("AT-013/AT-032：V1.1.7 建卡片表、删除旧表并保留频道预置")
     void 迁移与预置频道() throws Exception {
         for (String table : new String[]{"cms_explore_channel", "cms_explore_article",
-                "cms_explore_article_revision", "cms_explore_topic", "cms_explore_topic_revision",
-                "cms_explore_topic_item", "cms_explore_banner", "cms_explore_banner_revision",
+                "cms_explore_article_revision", "cms_explore_card", "cms_explore_card_revision",
+                "cms_explore_card_item", "cms_explore_card_image",
                 "cms_explore_page", "cms_explore_page_component", "cms_explore_page_item",
-                "cms_explore_page_current", "cms_explore_article_image", "cms_explore_topic_image",
+                "cms_explore_page_current", "cms_explore_article_image",
                 "cms_explore_operation"}) {
-            try (Connection connection = dataSource.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
-                         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() "
-                                 + "AND table_name = ?")) {
-                statement.setString(1, table);
-                try (ResultSet resultSet = statement.executeQuery()) {
-                    assertTrue(resultSet.next());
-                    assertEquals(1, resultSet.getInt(1), "缺少表: " + table);
-                }
-            }
+            assertEquals(1, countTable(table), "缺少表: " + table);
+        }
+        for (String legacy : new String[]{"cms_explore_topic", "cms_explore_topic_revision",
+                "cms_explore_topic_item", "cms_explore_topic_image",
+                "cms_explore_banner", "cms_explore_banner_revision"}) {
+            assertEquals(0, countTable(legacy), "旧表应已删除: " + legacy);
         }
         assertEquals(3, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM cms_explore_channel WHERE channel_code IN"
@@ -190,8 +177,16 @@ class ExploreFlowIT {
         assertEquals(1, countIndex("cms_explore_page", "uk_page_request_id"));
         assertEquals(1, countIndex("cms_explore_page_item", "idx_item_cursor"));
         assertEquals(1, countIndex("cms_explore_article_image", "uk_article_image_sort"));
-        assertEquals(1, countIndex("cms_explore_topic_image", "uk_topic_image_sort"));
+        assertEquals(1, countIndex("cms_explore_card", "uk_card_id"));
+        assertEquals(1, countIndex("cms_explore_card_revision", "uk_card_revision_no"));
+        assertEquals(1, countIndex("cms_explore_card_image", "uk_card_image_sort"));
         assertEquals(0, countIndex("cms_explore_page_component", "uk_component_page_type"));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_page_component"
+                        + " WHERE component_type IN ('BANNER_CAROUSEL','TOPIC_GRID')", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_page_item"
+                        + " WHERE item_type IN ('BANNER','TOPIC')", Integer.class));
     }
 
     @Test
@@ -266,18 +261,113 @@ class ExploreFlowIT {
     }
 
     @Test
-    @DisplayName("AT-014/AT-016：页面编排、发布、手机当前页、keyset 分页与文章/专题详情")
+    @DisplayName("AT-030：卡片字段矩阵、详情/直达互斥、文章顺序与下线过滤")
+    void 卡片生命周期与字段矩阵() {
+        ExploreArticleView first = publishedArticle("卡片文章一", "<p>正文一</p>");
+        ExploreArticleView second = publishedArticle("卡片文章二", "<p>正文二</p>");
+
+        ExploreCardView created = cardAppService.create(ExploreCardCmd.builder()
+                .name("卡片一")
+                .summary("卡片摘要")
+                .images(List.of(testImage("https://assets.example/c1.png", "image/png"),
+                        testImage("https://assets.example/c2.png", "image/png")))
+                .articleRevisionIds(List.of(first.getRevision().getRevisionId(),
+                        second.getRevision().getRevisionId()))
+                .operator(OPERATOR)
+                .build());
+        assertEquals(2, created.getRevision().getImages().size());
+        assertEquals("https://assets.example/c1.png", created.getRevision().getCover().getUrl());
+        assertNull(created.getRevision().getTarget(), "详情模式目标必须为空");
+        assertEquals(2, created.getItems().size());
+
+        ExploreCardView published = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getCard().getCardId()).operator(OPERATOR).build());
+        assertEquals(published.getRevision().getRevisionId(),
+                published.getCard().getCurrentRevisionId());
+
+        Map<String, Object> detail = mobileQueryAppService.cardDetail(
+                published.getCard().getCardId(), published.getRevision().getRevisionId(), null, 10);
+        assertEquals("卡片一", detail.get("name"));
+        assertEquals(2, detail.get("imageCount"));
+        assertEquals("TWO_COLUMNS", detail.get("imageLayout"));
+        assertEquals(Map.of(), detail.get("target"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
+        assertEquals(2, items.size());
+        assertEquals("ARTICLE", items.get(0).get("itemType"));
+        assertEquals(10, items.get(0).get("sortNo"));
+
+        ExploreException stale = assertThrows(ExploreException.class,
+                () -> cardAppService.update(ExploreCardCmd.builder()
+                        .cardId(published.getCard().getCardId())
+                        .name("过期覆盖")
+                        .lockVersion(0)
+                        .operator(OPERATOR)
+                        .build()));
+        assertEquals(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, stale.getErrorCode());
+
+        ExploreCardView direct = cardAppService.update(ExploreCardCmd.builder()
+                .cardId(published.getCard().getCardId())
+                .name("卡片一")
+                .summary("直达")
+                .images(List.of(testImage("https://assets.example/c1.png", "image/png")))
+                .target(articleTarget(first))
+                .articleRevisionIds(List.of())
+                .lockVersion(published.getCard().getLockVersion())
+                .operator(OPERATOR)
+                .build());
+        ExploreCardView directPublished = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(direct.getCard().getCardId()).operator(OPERATOR).build());
+        Map<String, Object> directDetail = mobileQueryAppService.cardDetail(
+                directPublished.getCard().getCardId(), directPublished.getRevision().getRevisionId(), null, 10);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> target = (Map<String, Object>) directDetail.get("target");
+        assertEquals("ARTICLE", target.get("type"));
+
+        ExploreException directWithArticles = assertThrows(ExploreException.class,
+                () -> cardAppService.update(ExploreCardCmd.builder()
+                        .cardId(published.getCard().getCardId())
+                        .name("直达混合")
+                        .target(articleTarget(first))
+                        .articleRevisionIds(List.of(first.getRevision().getRevisionId()))
+                        .lockVersion(directPublished.getCard().getLockVersion())
+                        .operator(OPERATOR)
+                        .build()));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, directWithArticles.getErrorCode());
+
+        ExploreException selfTarget = assertThrows(ExploreException.class,
+                () -> cardAppService.update(ExploreCardCmd.builder()
+                        .cardId(published.getCard().getCardId())
+                        .name("自引用")
+                        .target(ExploreTarget.builder().type(ExploreTargetType.CARD)
+                                .refId(published.getCard().getCardId())
+                                .revisionId(published.getRevision().getRevisionId()).build())
+                        .lockVersion(directPublished.getCard().getLockVersion())
+                        .operator(OPERATOR)
+                        .build()));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, selfTarget.getErrorCode());
+
+        ExploreCardView offline = cardAppService.offline(ExploreContentPublishCmd.builder()
+                .objectId(directPublished.getCard().getCardId()).operator(OPERATOR).build());
+        assertEquals("OFFLINE", offline.getCard().getStatus().name());
+        ExploreException offlineDetail = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.cardDetail(offline.getCard().getCardId(),
+                        directPublished.getRevision().getRevisionId(), null, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND, offlineDetail.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("AT-014/AT-016/AT-031：卡片组件与文章流页面发布、手机读取与 keyset 分页")
     void 页面发布与手机读取() {
         List<ExploreArticleView> articles = new ArrayList<>();
         for (int index = 1; index <= 3; index++) {
             articles.add(publishedArticle("文章" + index, "<p>正文" + index + "</p>"));
         }
-        ExploreTopicView topic = publishedTopic("专题一", articles.get(0));
-        ExploreBannerView banner = publishedBanner(articles.get(0));
+        ExploreCardView card = publishedCard("页面卡片", articles.subList(0, 2));
+        ExploreCardView carouselCard = publishedDirectCard("轮播卡片", articles.get(0));
 
         savePage(0, List.of(
-                bannerComponent(banner),
-                topicComponent(topic),
+                cardComponent(carouselCard, "CAROUSEL", 10),
                 feedComponent(articles)));
 
         ExplorePublishResult published = publishPage("req-page-1", null,
@@ -286,7 +376,19 @@ class ExploreFlowIT {
 
         ExplorePageView page = mobileQueryAppService.currentPage(CHANNEL, 2);
         assertEquals(published.getPage().getPageId(), page.getReleaseId());
-        assertEquals(3, page.getComponents().size());
+        assertEquals(2, page.getComponents().size());
+        ExploreComponentView cardComponent = page.getComponents().stream()
+                .filter(component -> "CARD_GRID".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals("CAROUSEL", cardComponent.getConfig().get("style"));
+        assertEquals(5, cardComponent.getConfig().get("intervalSeconds"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> cardItem = (Map<String, Object>) cardComponent.getItems().get(0);
+        assertEquals("CARD", cardItem.get("itemType"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> cardTarget = (Map<String, Object>) cardItem.get("target");
+        assertEquals("ARTICLE", cardTarget.get("type"), "轮播卡片必须为直达模式");
+
         ExploreComponentView feed = page.getComponents().stream()
                 .filter(component -> "ARTICLE_FEED".equals(component.getType()))
                 .findFirst().orElseThrow();
@@ -304,20 +406,245 @@ class ExploreFlowIT {
                 articles.get(0).getRevision().getRevisionId());
         assertEquals("<p>正文1</p>", articleDetail.get("body"));
 
-        Map<String, Object> topicDetail = mobileQueryAppService.topicDetail(
-                topic.getTopic().getTopicId(), topic.getRevision().getRevisionId(), null, 10);
+        Map<String, Object> cardDetail = mobileQueryAppService.cardDetail(
+                card.getCard().getCardId(), card.getRevision().getRevisionId(), null, 10);
+        assertEquals("页面卡片", cardDetail.get("name"));
+        assertEquals(2, cardDetail.get("imageCount"));
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> topicItems = (List<Map<String, Object>>) topicDetail.get("items");
-        assertEquals(1, topicItems.size());
-        assertEquals("专题一", topicDetail.get("name"));
-        assertEquals(articles.get(0).getRevision().getRevisionId(), topicItems.get(0).get("itemId"));
-        assertEquals("ARTICLE", topicItems.get(0).get("itemType"));
-        assertEquals(10, topicItems.get(0).get("sortNo"));
+        List<Map<String, Object>> cardItems = (List<Map<String, Object>>) cardDetail.get("items");
+        assertEquals(2, cardItems.size());
+        assertEquals(articles.get(0).getRevision().getRevisionId(), cardItems.get(0).get("itemId"));
+        assertEquals("ARTICLE", cardItems.get(0).get("itemType"));
 
         ExploreException changed = assertThrows(ExploreException.class,
                 () -> mobileQueryAppService.articleFeed(CHANNEL, feed.getComponentId(),
                         "er_missing", null, 10));
         assertEquals(ExploreErrorCode.EXPLORE_RELEASE_CHANGED, changed.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("AT-031：卡片四种样式、轮播间隔、同卡片不同样式引用")
+    void 四种卡片样式与轮播间隔() {
+        List<ExploreArticleView> articles = List.of(publishedArticle("样式文章", "<p>正文</p>"));
+        ExploreArticleView targetArticle = articles.get(0);
+        ExploreCardView detailCard = publishedCard("样式卡片", articles);
+        ExploreCardView directCard = publishedDirectCard("直达卡片", targetArticle);
+
+        savePage(0, List.of(
+                cardComponent(directCard, "CAROUSEL", 10, Map.of("intervalSeconds", 7)),
+                cardComponent(detailCard, "HORIZONTAL_SCROLL", 20),
+                cardComponent(detailCard, "IMAGE_TEXT_LIST", 30),
+                cardComponent(directCard, "ADAPTIVE_GRID", 40, Map.of("columns", 3))));
+        publishPage("req-styles", null, "IMMEDIATE", null, null);
+
+        ExplorePageView page = mobileQueryAppService.currentPage(CHANNEL, 10);
+        List<ExploreComponentView> cards = page.getComponents().stream()
+                .filter(component -> "CARD_GRID".equals(component.getType())).toList();
+        assertEquals(4, cards.size());
+        assertEquals("CAROUSEL", cards.get(0).getConfig().get("style"));
+        assertEquals(7, cards.get(0).getConfig().get("intervalSeconds"));
+        assertEquals("HORIZONTAL_SCROLL", cards.get(1).getConfig().get("style"));
+        assertEquals("IMAGE_TEXT_LIST", cards.get(2).getConfig().get("style"));
+        assertEquals("ADAPTIVE_GRID", cards.get(3).getConfig().get("style"));
+        assertEquals(3, cards.get(3).getConfig().get("columns"));
+        assertEquals(4, page.getComponents().size());
+
+        ExploreException invalid = assertThrows(ExploreException.class,
+                () -> savePage(1, List.of(cardComponent(directCard, "UNKNOWN_STYLE", 10))));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, invalid.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("AT-031/AC-079：轮播样式引用详情模式卡片在保存与发布均返回 105009")
+    void 轮播样式目标校验() {
+        ExploreArticleView article = publishedArticle("轮播目标文章", "<p>正文</p>");
+        ExploreCardView detailCard = publishedCard("详情卡片", List.of(article));
+
+        ExploreException saveRejected = assertThrows(ExploreException.class,
+                () -> savePage(0, List.of(cardComponent(detailCard, "CAROUSEL", 10))));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, saveRejected.getErrorCode());
+
+        ExploreCardView direct = cardAppService.update(ExploreCardCmd.builder()
+                .cardId(detailCard.getCard().getCardId())
+                .name("详情卡片")
+                .summary("改为直达")
+                .images(List.of(testImage("https://assets.example/c1.png", "image/png")))
+                .target(articleTarget(article))
+                .articleRevisionIds(List.of())
+                .lockVersion(detailCard.getCard().getLockVersion())
+                .operator(OPERATOR)
+                .build());
+        ExploreCardView published = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(direct.getCard().getCardId()).operator(OPERATOR).build());
+
+        savePage(0, List.of(cardComponent(published, "CAROUSEL", 10)));
+        ExplorePublishResult release = publishPage("req-carousel", null, "IMMEDIATE", null, null);
+        assertEquals(ExplorePageStatus.PUBLISHED.name(), release.getPage().getStatus().name());
+    }
+
+    @Test
+    @DisplayName("AT-032：卡片目标在页面发布时物化，旧发布快照不被改写")
+    void 卡片目标发布物化与旧快照() {
+        ExploreArticleView article = publishedArticle("物化文章", "<p>正文</p>");
+        ExploreCardView detailCard = publishedCard("物化卡片", List.of(article));
+
+        savePage(0, List.of(cardComponent(detailCard, "ADAPTIVE_GRID", 10)));
+        ExplorePublishResult firstRelease = publishPage("req-cr006-1", null, "IMMEDIATE", null, null);
+        assertEquals("CARD", jdbcTemplate.queryForObject(
+                "SELECT i.target_type FROM cms_explore_page_item i"
+                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
+                        + " WHERE c.page_id = ? AND i.item_type = 'CARD'",
+                String.class, firstRelease.getPage().getPageId()));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> firstSnapshot = (Map<String, Object>) pageItemSnapshot();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> firstTarget = (Map<String, Object>) firstSnapshot.get("target");
+        assertEquals("CARD", firstTarget.get("type"));
+        assertEquals(detailCard.getCard().getCardId(), firstTarget.get("cardId"));
+
+        ExploreCardView direct = cardAppService.update(ExploreCardCmd.builder()
+                .cardId(detailCard.getCard().getCardId())
+                .name("物化卡片")
+                .images(List.of(testImage("https://assets.example/m1.png", "image/png")))
+                .target(articleTarget(article))
+                .articleRevisionIds(List.of())
+                .lockVersion(detailCard.getCard().getLockVersion())
+                .operator(OPERATOR)
+                .build());
+        ExploreCardView directPublished = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(direct.getCard().getCardId()).operator(OPERATOR).build());
+
+        savePage(pageAppService.getDraft(CHANNEL).getPage().getLockVersion(),
+                List.of(cardComponent(directPublished, "ADAPTIVE_GRID", 10)));
+        ExplorePublishResult secondRelease = publishPage("req-cr006-2",
+                firstRelease.getPage().getPageId(), "IMMEDIATE", null, null);
+        assertEquals("ARTICLE", jdbcTemplate.queryForObject(
+                "SELECT i.target_type FROM cms_explore_page_item i"
+                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
+                        + " WHERE c.page_id = ?",
+                String.class, secondRelease.getPage().getPageId()));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_page_item i"
+                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
+                        + " WHERE c.page_id = ? AND i.target_type = 'CARD'",
+                Integer.class, firstRelease.getPage().getPageId()));
+    }
+
+    @Test
+    @DisplayName("AT-032/AT-029：卡片详情图集按 showInDetail 子集，页面快照不被新修订改写")
+    void 详情可见子集与页面快照() {
+        ExploreArticleView article = publishedArticle("详情图集文章", "<p>正文</p>");
+        ExploreImage coverOnly = testImage("https://assets.example/cover.png", "image/png")
+                .toBuilder().showInDetail(false).build();
+        ExploreImage detail = testImage("https://assets.example/detail.png", "image/png")
+                .toBuilder().showInDetail(true).build();
+        ExploreCardView created = cardAppService.create(ExploreCardCmd.builder()
+                .name("详情子集卡片")
+                .summary("摘要")
+                .images(List.of(coverOnly, detail))
+                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
+                .operator(OPERATOR)
+                .build());
+        ExploreCardView published = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getCard().getCardId()).operator(OPERATOR).build());
+        String cardId = published.getCard().getCardId();
+
+        savePage(0, List.of(cardComponent(published, "ADAPTIVE_GRID", 10)));
+        publishPage("req-card-detail-1", null, "IMMEDIATE", null, null);
+
+        Map<String, Object> snapshot = pageItemSnapshot();
+        assertEquals(1, snapshot.get("imageCount"));
+        assertEquals("SINGLE", snapshot.get("imageLayout"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> cover = (Map<String, Object>) snapshot.get("cover");
+        assertEquals("https://assets.example/cover.png", cover.get("url"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> images = (List<Map<String, Object>>) snapshot.get("images");
+        assertEquals(1, images.size());
+        assertEquals("https://assets.example/detail.png", images.get(0).get("url"));
+
+        ExploreCardView admin = cardAppService.get(cardId);
+        assertEquals(2, admin.getRevision().getImages().size());
+        assertFalse(admin.getRevision().getImages().get(0).detailVisible());
+
+        ExploreCardView nextDraft = cardAppService.update(ExploreCardCmd.builder()
+                .cardId(cardId)
+                .name("详情子集卡片")
+                .summary("摘要")
+                .images(List.of(testImage("https://assets.example/only.png", "image/png")))
+                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
+                .lockVersion(published.getCard().getLockVersion())
+                .operator(OPERATOR)
+                .build());
+        ExploreCardView nextPublished = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(cardId).operator(OPERATOR).build());
+        assertEquals(nextDraft.getRevision().getRevisionId(),
+                nextPublished.getRevision().getRevisionId());
+
+        Map<String, Object> unchanged = pageItemSnapshot();
+        assertEquals(1, unchanged.get("imageCount"), "旧页面发布快照不得被新卡片修订改写");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> unchangedCover = (Map<String, Object>) unchanged.get("cover");
+        assertEquals("https://assets.example/cover.png", unchangedCover.get("url"));
+
+        Map<String, Object> newDetail = mobileQueryAppService.cardDetail(cardId,
+                nextPublished.getRevision().getRevisionId(), null, 10);
+        assertEquals(1, newDetail.get("imageCount"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> newImages = (List<Map<String, Object>>) newDetail.get("images");
+        assertEquals("https://assets.example/only.png", newImages.get(0).get("url"));
+    }
+
+    @Test
+    @DisplayName("AT-030：卡片图集保存、回显与草稿替换事务")
+    void 卡片图集() {
+        ExploreArticleView article = publishedArticle("卡片图集文章", "<p>正文</p>");
+        ExploreCardView created = cardAppService.create(ExploreCardCmd.builder()
+                .name("图集卡片")
+                .summary("图集摘要")
+                .images(List.of(testImage("https://assets.example/t1.png", "image/png"),
+                        testImage("https://assets.example/t2.png", "image/png")))
+                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
+                .operator(OPERATOR)
+                .build());
+        assertEquals(2, created.getRevision().getImages().size());
+        assertEquals("https://assets.example/t1.png", created.getRevision().getCover().getUrl());
+
+        ExploreCardView published = cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getCard().getCardId()).operator(OPERATOR).build());
+        assertEquals(2, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_card_image WHERE card_revision_id = ?",
+                Integer.class, published.getRevision().getRevisionId()));
+
+        Map<String, Object> detail = mobileQueryAppService.cardDetail(
+                published.getCard().getCardId(), published.getRevision().getRevisionId(), null, 10);
+        assertEquals(2, detail.get("imageCount"));
+        assertEquals("TWO_COLUMNS", detail.get("imageLayout"));
+        assertEquals(2, ((List<?>) detail.get("images")).size());
+
+        ExploreCardView updated = cardAppService.update(ExploreCardCmd.builder()
+                .cardId(published.getCard().getCardId())
+                .name("图集卡片")
+                .summary("图集摘要")
+                .images(List.of(testImage("https://assets.example/t3.png", "image/png")))
+                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
+                .lockVersion(published.getCard().getLockVersion())
+                .operator(OPERATOR)
+                .build());
+        assertEquals(1, updated.getRevision().getImages().size());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_card_image WHERE card_revision_id = ?",
+                Integer.class, updated.getRevision().getRevisionId()));
+
+        ExploreException tooMany = assertThrows(ExploreException.class,
+                () -> cardAppService.create(ExploreCardCmd.builder()
+                        .name("超过九图卡片")
+                        .images(java.util.stream.IntStream.rangeClosed(1, 10)
+                                .mapToObj(index -> testImage("https://assets.example/t" + index + ".png",
+                                        "image/png")).toList())
+                        .operator(OPERATOR)
+                        .build()));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, tooMany.getErrorCode());
     }
 
     @Test
@@ -352,7 +679,6 @@ class ExploreFlowIT {
         savePage(0, List.of(feedComponent(List.of(article))));
         ExplorePublishResult immediate = publishPage("req-immediate", null, "IMMEDIATE", null, null);
 
-        ExplorePageData draft = pageAppService.getDraft(CHANNEL);
         ExplorePagePublishCmd scheduledCmd = ExplorePagePublishCmd.builder()
                 .channelCode(CHANNEL)
                 .requestId("req-scheduled")
@@ -502,26 +828,26 @@ class ExploreFlowIT {
     }
 
     @Test
-    @DisplayName("同类组件可多次添加，专题样式及多文章流独立翻页生效")
-    void 同类组件多次与专题样式() {
+    @DisplayName("同类卡片组件可多次添加，同卡片不同样式与多文章流独立翻页生效")
+    void 同类组件多次与卡片样式() {
         ExploreArticleView article = publishedArticle("多组件文章", "<p>正文</p>");
         ExploreArticleView secondFeedArticleOne = publishedArticle("第二文章流一", "<p>正文一</p>");
         ExploreArticleView secondFeedArticleTwo = publishedArticle("第二文章流二", "<p>正文二</p>");
-        ExploreTopicView topic = publishedTopic("多组件专题", article);
+        ExploreCardView card = publishedCard("多组件卡片", List.of(article));
 
-        ExplorePageSaveCmd.Component topicScroll = ExplorePageSaveCmd.Component.builder()
-                .type(ExploreComponentType.TOPIC_GRID.name())
+        ExplorePageSaveCmd.Component cardScroll = ExplorePageSaveCmd.Component.builder()
+                .type(ExploreComponentType.CARD_GRID.name())
                 .sortNo(10)
-                .config(Map.of("title", "横滑专题", "style", "HORIZONTAL_SCROLL"))
-                .items(List.of(item(ExploreItemType.TOPIC, topic.getTopic().getTopicId(),
-                        topic.getRevision().getRevisionId(), 10)))
+                .config(Map.of("title", "横滑卡片", "style", "HORIZONTAL_SCROLL"))
+                .items(List.of(item(ExploreItemType.CARD, card.getCard().getCardId(),
+                        card.getRevision().getRevisionId(), 10)))
                 .build();
-        ExplorePageSaveCmd.Component topicText = ExplorePageSaveCmd.Component.builder()
-                .type(ExploreComponentType.TOPIC_GRID.name())
+        ExplorePageSaveCmd.Component cardText = ExplorePageSaveCmd.Component.builder()
+                .type(ExploreComponentType.CARD_GRID.name())
                 .sortNo(20)
-                .config(Map.of("title", "图文专题", "style", "IMAGE_TEXT_LIST"))
-                .items(List.of(item(ExploreItemType.TOPIC, topic.getTopic().getTopicId(),
-                        topic.getRevision().getRevisionId(), 10)))
+                .config(Map.of("title", "图文卡片", "style", "IMAGE_TEXT_LIST"))
+                .items(List.of(item(ExploreItemType.CARD, card.getCard().getCardId(),
+                        card.getRevision().getRevisionId(), 10)))
                 .build();
         ExplorePageSaveCmd.Component feedOne = ExplorePageSaveCmd.Component.builder()
                 .type(ExploreComponentType.ARTICLE_FEED.name())
@@ -540,17 +866,17 @@ class ExploreFlowIT {
                         item(ExploreItemType.ARTICLE, secondFeedArticleTwo.getArticle().getArticleId(),
                                 secondFeedArticleTwo.getRevision().getRevisionId(), 20)))
                 .build();
-        savePage(0, List.of(topicScroll, topicText, feedOne, feedTwo));
+        savePage(0, List.of(cardScroll, cardText, feedOne, feedTwo));
         publishPage("req-multi-components", null, "IMMEDIATE", null, null);
 
         ExplorePageView page = mobileQueryAppService.currentPage(CHANNEL, 1);
         assertEquals(4, page.getComponents().size());
-        List<ExploreComponentView> topics = page.getComponents().stream()
-                .filter(component -> "TOPIC_GRID".equals(component.getType())).toList();
-        assertEquals(2, topics.size());
-        assertEquals("HORIZONTAL_SCROLL", topics.get(0).getConfig().get("style"));
-        assertEquals("横滑专题", topics.get(0).getConfig().get("title"));
-        assertEquals("IMAGE_TEXT_LIST", topics.get(1).getConfig().get("style"));
+        List<ExploreComponentView> cards = page.getComponents().stream()
+                .filter(component -> "CARD_GRID".equals(component.getType())).toList();
+        assertEquals(2, cards.size());
+        assertEquals("HORIZONTAL_SCROLL", cards.get(0).getConfig().get("style"));
+        assertEquals("横滑卡片", cards.get(0).getConfig().get("title"));
+        assertEquals("IMAGE_TEXT_LIST", cards.get(1).getConfig().get("style"));
         List<ExploreComponentView> feeds = page.getComponents().stream()
                 .filter(component -> "ARTICLE_FEED".equals(component.getType())).toList();
         assertEquals(2, feeds.size());
@@ -565,7 +891,7 @@ class ExploreFlowIT {
         assertFalse((Boolean) secondFeedNextPage.get("hasMore"));
 
         ExploreException invalidComponent = assertThrows(ExploreException.class,
-                () -> mobileQueryAppService.articleFeed(CHANNEL, topics.get(0).getComponentId(),
+                () -> mobileQueryAppService.articleFeed(CHANNEL, cards.get(0).getComponentId(),
                         page.getReleaseId(), null, 1));
         assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, invalidComponent.getErrorCode());
         assertEquals(4, pageAppService.getDraft(CHANNEL).getComponents().size());
@@ -582,77 +908,12 @@ class ExploreFlowIT {
         assertEquals(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, conflict.getErrorCode());
     }
 
-    @Test
-    @DisplayName("AT-028/AT-029：专题封面独立、详情可见子集与旧页面快照不变")
-    void 专题详情可见子集与页面快照() {
-        ExploreArticleView article = publishedArticle("详情图集文章", "<p>正文</p>");
-        ExploreImage coverOnly = testImage("https://assets.example/cover.png", "image/png")
-                .toBuilder().showInDetail(false).build();
-        ExploreImage detail = testImage("https://assets.example/detail.png", "image/png")
-                .toBuilder().showInDetail(true).build();
-        ExploreTopicView created = topicAppService.create(ExploreTopicCmd.builder()
-                .name("详情子集专题")
-                .summary("摘要")
-                .images(List.of(coverOnly, detail))
-                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
-                .operator(OPERATOR)
-                .build());
-        ExploreTopicView published = topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(created.getTopic().getTopicId()).operator(OPERATOR).build());
-        String topicId = published.getTopic().getTopicId();
-
-        savePage(0, List.of(topicComponent(published)));
-        publishPage("req-topic-detail-1", null, "IMMEDIATE", null, null);
-
-        Map<String, Object> snapshot = topicItemSnapshot();
-        assertEquals(1, snapshot.get("imageCount"));
-        assertEquals("SINGLE", snapshot.get("imageLayout"));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> cover = (Map<String, Object>) snapshot.get("cover");
-        assertEquals("https://assets.example/cover.png", cover.get("url"));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> images = (List<Map<String, Object>>) snapshot.get("images");
-        assertEquals(1, images.size());
-        assertEquals("https://assets.example/detail.png", images.get(0).get("url"));
-
-        ExploreTopicView admin = topicAppService.get(topicId);
-        assertEquals(2, admin.getRevision().getImages().size());
-        assertFalse(admin.getRevision().getImages().get(0).detailVisible());
-
-        ExploreTopicView nextDraft = topicAppService.update(ExploreTopicCmd.builder()
-                .topicId(topicId)
-                .name("详情子集专题")
-                .summary("摘要")
-                .images(List.of(testImage("https://assets.example/only.png", "image/png")))
-                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
-                .lockVersion(published.getTopic().getLockVersion())
-                .operator(OPERATOR)
-                .build());
-        ExploreTopicView nextPublished = topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(topicId).operator(OPERATOR).build());
-        assertEquals(nextDraft.getRevision().getRevisionId(),
-                nextPublished.getRevision().getRevisionId());
-
-        Map<String, Object> unchanged = topicItemSnapshot();
-        assertEquals(1, unchanged.get("imageCount"), "旧页面发布快照不得被新专题修订改写");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> unchangedCover = (Map<String, Object>) unchanged.get("cover");
-        assertEquals("https://assets.example/cover.png", unchangedCover.get("url"));
-
-        Map<String, Object> newDetail = mobileQueryAppService.topicDetail(topicId,
-                nextPublished.getRevision().getRevisionId(), null, 10);
-        assertEquals(1, newDetail.get("imageCount"));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> newImages = (List<Map<String, Object>>) newDetail.get("images");
-        assertEquals("https://assets.example/only.png", newImages.get(0).get("url"));
-    }
-
     @SuppressWarnings("unchecked")
-    private Map<String, Object> topicItemSnapshot() {
+    private Map<String, Object> pageItemSnapshot() {
         ExplorePageView page = mobileQueryAppService.currentPage(CHANNEL, 10);
-        ExploreComponentView topics = page.getComponents().stream()
-                .filter(component -> "TOPIC_GRID".equals(component.getType())).findFirst().orElseThrow();
-        return (Map<String, Object>) topics.getItems().get(0);
+        ExploreComponentView cards = page.getComponents().stream()
+                .filter(component -> "CARD_GRID".equals(component.getType())).findFirst().orElseThrow();
+        return (Map<String, Object>) cards.getItems().get(0);
     }
 
     private ExploreImage testImage(String url, String mime) {
@@ -679,231 +940,44 @@ class ExploreFlowIT {
                 .build());
     }
 
-    private ExploreTopicView publishedTopic(String name, ExploreArticleView article) {
-        ExploreTopicView created = topicAppService.create(ExploreTopicCmd.builder()
+    private ExploreCardView publishedCard(String name, List<ExploreArticleView> articles) {
+        List<String> revisionIds = articles.stream()
+                .map(article -> article.getRevision().getRevisionId()).toList();
+        ExploreCardView created = cardAppService.create(ExploreCardCmd.builder()
                 .name(name)
                 .summary(name + "摘要")
-                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
+                .images(List.of(testImage("https://assets.example/card1.png", "image/png"),
+                        testImage("https://assets.example/card2.png", "image/png")))
+                .articleRevisionIds(revisionIds)
                 .operator(OPERATOR)
                 .build());
-        return topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(created.getTopic().getTopicId())
+        return cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getCard().getCardId())
                 .operator(OPERATOR)
                 .build());
     }
 
-    private ExploreTarget target(ExploreTargetType type, String refId, String revisionId) {
+    private ExploreCardView publishedDirectCard(String name, ExploreArticleView article) {
+        ExploreCardView created = cardAppService.create(ExploreCardCmd.builder()
+                .name(name)
+                .summary(name + "摘要")
+                .images(List.of(testImage("https://assets.example/direct.png", "image/png")))
+                .target(articleTarget(article))
+                .articleRevisionIds(List.of())
+                .operator(OPERATOR)
+                .build());
+        return cardAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getCard().getCardId())
+                .operator(OPERATOR)
+                .build());
+    }
+
+    private ExploreTarget articleTarget(ExploreArticleView article) {
         return ExploreTarget.builder()
-                .type(type)
-                .refId(refId)
-                .revisionId(revisionId)
+                .type(ExploreTargetType.ARTICLE)
+                .refId(article.getArticle().getArticleId())
+                .revisionId(article.getRevision().getRevisionId())
                 .build();
-    }
-
-    @Test
-    @DisplayName("AT-022：专题图集保存、回显与草稿替换事务")
-    void 专题图集() {
-        ExploreArticleView article = publishedArticle("专题图集文章", "<p>正文</p>");
-        ExploreTopicView created = topicAppService.create(ExploreTopicCmd.builder()
-                .name("图集专题")
-                .summary("图集摘要")
-                .images(List.of(testImage("https://assets.example/t1.png", "image/png"),
-                        testImage("https://assets.example/t2.png", "image/png")))
-                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
-                .operator(OPERATOR)
-                .build());
-        assertEquals(2, created.getRevision().getImages().size());
-        assertEquals("https://assets.example/t1.png", created.getRevision().getCover().getUrl());
-
-        ExploreTopicView published = topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(created.getTopic().getTopicId()).operator(OPERATOR).build());
-        assertEquals(2, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM cms_explore_topic_image WHERE topic_revision_id = ?",
-                Integer.class, published.getRevision().getRevisionId()));
-
-        Map<String, Object> detail = mobileQueryAppService.topicDetail(
-                published.getTopic().getTopicId(), published.getRevision().getRevisionId(), null, 10);
-        assertEquals(2, detail.get("imageCount"));
-        assertEquals("TWO_COLUMNS", detail.get("imageLayout"));
-        assertEquals(2, ((List<?>) detail.get("images")).size());
-
-        ExploreTopicView updated = topicAppService.update(ExploreTopicCmd.builder()
-                .topicId(published.getTopic().getTopicId())
-                .name("图集专题")
-                .summary("图集摘要")
-                .images(List.of(testImage("https://assets.example/t3.png", "image/png")))
-                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
-                .lockVersion(published.getTopic().getLockVersion())
-                .operator(OPERATOR)
-                .build());
-        assertEquals(1, updated.getRevision().getImages().size());
-        assertEquals(1, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM cms_explore_topic_image WHERE topic_revision_id = ?",
-                Integer.class, updated.getRevision().getRevisionId()));
-
-        ExploreException tooMany = assertThrows(ExploreException.class,
-                () -> topicAppService.create(ExploreTopicCmd.builder()
-                        .name("超过九图专题")
-                        .images(java.util.stream.IntStream.rangeClosed(1, 10)
-                                .mapToObj(index -> testImage("https://assets.example/t" + index + ".png",
-                                        "image/png")).toList())
-                        .operator(OPERATOR)
-                        .build()));
-        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, tooMany.getErrorCode());
-    }
-
-    @Test
-    @DisplayName("AT-023：跳转模式互斥（非专题详情不得关联文章）")
-    void 专题跳转互斥() {
-        ExploreArticleView article = publishedArticle("互斥文章", "<p>正文</p>");
-        ExploreException conflict = assertThrows(ExploreException.class,
-                () -> topicAppService.create(ExploreTopicCmd.builder()
-                        .name("文章详情专题")
-                        .target(target(ExploreTargetType.ARTICLE, article.getArticle().getArticleId(),
-                                article.getRevision().getRevisionId()))
-                        .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
-                        .operator(OPERATOR)
-                        .build()));
-        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, conflict.getErrorCode());
-
-        ExploreTopicView articleMode = topicAppService.create(ExploreTopicCmd.builder()
-                .name("文章详情专题")
-                .target(target(ExploreTargetType.ARTICLE, article.getArticle().getArticleId(),
-                        article.getRevision().getRevisionId()))
-                .articleRevisionIds(List.of())
-                .operator(OPERATOR)
-                .build());
-        ExploreTopicView published = topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(articleMode.getTopic().getTopicId()).operator(OPERATOR).build());
-        assertEquals(ExploreTargetType.ARTICLE, published.getRevision().getTarget().getType());
-
-        ExploreException otherTopic = assertThrows(ExploreException.class,
-                () -> topicAppService.create(ExploreTopicCmd.builder()
-                        .name("其他专题目标")
-                        .target(target(ExploreTargetType.TOPIC, "tp_other", "tr_other"))
-                        .operator(OPERATOR)
-                        .build()));
-        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, otherTopic.getErrorCode());
-    }
-
-    @Test
-    @DisplayName("AT-024：专题卡片目标与图集在页面发布时物化，旧发布版本不变")
-    void 专题卡片目标发布物化() {
-        ExploreArticleView article = publishedArticle("物化文章", "<p>正文</p>");
-        ExploreTopicView topic = publishedTopic("物化专题", article);
-        ExploreTopicView articleMode = topicAppService.update(ExploreTopicCmd.builder()
-                .topicId(topic.getTopic().getTopicId())
-                .name("物化专题")
-                .summary("摘要")
-                .images(List.of(testImage("https://assets.example/m1.png", "image/png")))
-                .target(target(ExploreTargetType.ARTICLE, article.getArticle().getArticleId(),
-                        article.getRevision().getRevisionId()))
-                .articleRevisionIds(List.of())
-                .lockVersion(topic.getTopic().getLockVersion())
-                .operator(OPERATOR)
-                .build());
-        ExploreTopicView articleModePublished = topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(articleMode.getTopic().getTopicId()).operator(OPERATOR).build());
-
-        savePage(0, List.of(topicComponent(articleModePublished)));
-        ExplorePublishResult firstRelease = publishPage("req-cr004-1", null, "IMMEDIATE", null, null);
-        assertEquals("ARTICLE", jdbcTemplate.queryForObject(
-                "SELECT i.target_type FROM cms_explore_page_item i"
-                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
-                        + " WHERE c.page_id = ? AND i.item_type = 'TOPIC'",
-                String.class, firstRelease.getPage().getPageId()));
-
-        ExploreTopicView backToDetail = topicAppService.update(ExploreTopicCmd.builder()
-                .topicId(articleModePublished.getTopic().getTopicId())
-                .name("物化专题")
-                .summary("摘要")
-                .images(List.of(testImage("https://assets.example/m1.png", "image/png")))
-                .articleRevisionIds(List.of(article.getRevision().getRevisionId()))
-                .lockVersion(articleModePublished.getTopic().getLockVersion())
-                .operator(OPERATOR)
-                .build());
-        ExploreTopicView detailPublished = topicAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(backToDetail.getTopic().getTopicId()).operator(OPERATOR).build());
-
-        ExplorePageData draft = savePage(1, List.of(topicComponent(detailPublished)));
-        assertEquals("TOPIC", jdbcTemplate.queryForObject(
-                "SELECT i.target_type FROM cms_explore_page_item i"
-                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
-                        + " WHERE c.page_id = ?",
-                String.class, draft.getPage().getPageId()));
-        ExplorePublishResult secondRelease = publishPage("req-cr004-2",
-                firstRelease.getPage().getPageId(), "IMMEDIATE", null, null);
-        assertEquals("TOPIC", jdbcTemplate.queryForObject(
-                "SELECT i.target_type FROM cms_explore_page_item i"
-                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
-                        + " WHERE c.page_id = ?",
-                String.class, secondRelease.getPage().getPageId()));
-        assertEquals(1, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM cms_explore_page_item i"
-                        + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
-                        + " WHERE c.page_id = ? AND i.target_type = 'ARTICLE'",
-                Integer.class, firstRelease.getPage().getPageId()));
-    }
-
-    @Test
-    @DisplayName("AT-025：V1.1.4 封面回填防重与异常 TOPIC 目标清理")
-    void 专题图集迁移兼容() {
-        ExploreArticleView article = publishedArticle("迁移文章", "<p>正文</p>");
-        ExploreTopicView topic = publishedTopic("迁移专题", article);
-        String revisionId = topic.getRevision().getRevisionId();
-        String backfill = "INSERT INTO cms_explore_topic_image"
-                + " (topic_revision_id, sort_no, url, width, height, mime, size)"
-                + " SELECT revision_id, 10, cover_url, cover_width, cover_height, cover_mime, cover_size"
-                + " FROM cms_explore_topic_revision"
-                + " WHERE cover_url IS NOT NULL AND cover_url <> ''"
-                + " AND cover_width IS NOT NULL AND cover_height IS NOT NULL"
-                + " AND cover_mime IS NOT NULL AND cover_size IS NOT NULL"
-                + " AND NOT EXISTS (SELECT 1 FROM cms_explore_topic_image i"
-                + " WHERE i.topic_revision_id = cms_explore_topic_revision.revision_id)";
-        jdbcTemplate.update("UPDATE cms_explore_topic_revision SET cover_url = ?,"
-                        + " cover_width = 1200, cover_height = 800, cover_mime = 'image/png', cover_size = 1024"
-                        + " WHERE revision_id = ?",
-                "https://assets.example/legacy-topic.png", revisionId);
-
-        jdbcTemplate.update(backfill);
-        jdbcTemplate.update(backfill);
-        assertEquals(1, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM cms_explore_topic_image WHERE topic_revision_id = ?",
-                Integer.class, revisionId));
-
-        jdbcTemplate.update("UPDATE cms_explore_topic_revision SET target_type = 'TOPIC',"
-                + " target_ref_id = 'tp_other', target_revision_id = 'tr_other' WHERE revision_id = ?", revisionId);
-        jdbcTemplate.update("UPDATE cms_explore_topic_revision SET target_type = NULL,"
-                + " target_ref_id = NULL, target_revision_id = NULL"
-                + " WHERE target_type = 'TOPIC' AND target_ref_id IS NOT NULL"
-                + " AND target_ref_id <> topic_id");
-        assertNull(jdbcTemplate.queryForObject(
-                "SELECT target_type FROM cms_explore_topic_revision WHERE revision_id = ?",
-                String.class, revisionId));
-    }
-
-    private ExploreBannerView publishedBanner(ExploreArticleView article) {
-        ExploreBannerView created = bannerAppService.create(ExploreBannerCmd.builder()
-                .title("Banner")
-                .image(ExploreImage.builder()
-                        .url("https://assets.example/banner.webp")
-                        .width(1600)
-                        .height(800)
-                        .mime("image/webp")
-                        .size(2048L)
-                        .build())
-                .target(ExploreTarget.builder()
-                        .type(ExploreTargetType.ARTICLE)
-                        .refId(article.getArticle().getArticleId())
-                        .revisionId(article.getRevision().getRevisionId())
-                        .build())
-                .defaultSortNo(10)
-                .operator(OPERATOR)
-                .build());
-        return bannerAppService.publish(ExploreContentPublishCmd.builder()
-                .objectId(created.getBanner().getBannerId())
-                .operator(OPERATOR)
-                .build());
     }
 
     private ExplorePageData savePage(int lockVersion, List<ExplorePageSaveCmd.Component> components) {
@@ -928,21 +1002,20 @@ class ExploreFlowIT {
                 .build());
     }
 
-    private ExplorePageSaveCmd.Component bannerComponent(ExploreBannerView banner) {
-        return ExplorePageSaveCmd.Component.builder()
-                .type(ExploreComponentType.BANNER_CAROUSEL.name())
-                .sortNo(10)
-                .items(List.of(item(ExploreItemType.BANNER, banner.getBanner().getBannerId(),
-                        banner.getRevision().getRevisionId(), 10)))
-                .build();
+    private ExplorePageSaveCmd.Component cardComponent(ExploreCardView card, String style, int sortNo) {
+        return cardComponent(card, style, sortNo, Map.of());
     }
 
-    private ExplorePageSaveCmd.Component topicComponent(ExploreTopicView topic) {
+    private ExplorePageSaveCmd.Component cardComponent(ExploreCardView card, String style, int sortNo,
+                                                       Map<String, Object> extraConfig) {
+        Map<String, Object> config = new java.util.LinkedHashMap<>(extraConfig);
+        config.put("style", style);
         return ExplorePageSaveCmd.Component.builder()
-                .type(ExploreComponentType.TOPIC_GRID.name())
-                .sortNo(20)
-                .items(List.of(item(ExploreItemType.TOPIC, topic.getTopic().getTopicId(),
-                        topic.getRevision().getRevisionId(), 10)))
+                .type(ExploreComponentType.CARD_GRID.name())
+                .sortNo(sortNo)
+                .config(config)
+                .items(List.of(item(ExploreItemType.CARD, card.getCard().getCardId(),
+                        card.getRevision().getRevisionId(), 10)))
                 .build();
     }
 
@@ -968,6 +1041,19 @@ class ExploreFlowIT {
                 .refRevisionId(revisionId)
                 .sortNo(sortNo)
                 .build();
+    }
+
+    private int countTable(String table) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() "
+                             + "AND table_name = ?")) {
+            statement.setString(1, table);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertTrue(resultSet.next());
+                return resultSet.getInt(1);
+            }
+        }
     }
 
     private int countIndex(String table, String index) {

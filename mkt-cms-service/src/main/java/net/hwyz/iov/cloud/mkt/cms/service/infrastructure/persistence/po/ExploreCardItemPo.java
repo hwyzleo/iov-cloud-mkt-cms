@@ -12,21 +12,21 @@ import java.io.Serializable;
 import java.time.Instant;
 
 /**
- * 探索页专题文章条目持久化对象。
+ * 探索页卡片文章条目持久化对象。
  *
  * @author hwyz_leo
  */
 @Data
-@TableName("cms_explore_topic_item")
-public class ExploreTopicItemPo implements Serializable {
+@TableName("cms_explore_card_item")
+public class ExploreCardItemPo implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @TableField("topic_revision_id")
-    private String topicRevisionId;
+    @TableField("card_revision_id")
+    private String cardRevisionId;
 
     @TableField("article_revision_id")
     private String articleRevisionId;

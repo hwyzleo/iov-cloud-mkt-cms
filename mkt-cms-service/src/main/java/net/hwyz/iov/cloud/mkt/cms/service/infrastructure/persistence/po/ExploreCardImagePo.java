@@ -9,21 +9,21 @@ import lombok.Data;
 import java.io.Serializable;
 
 /**
- * 探索页专题修订图片持久化对象。
+ * 探索页卡片修订图片持久化对象。
  *
  * @author hwyz_leo
  */
 @Data
-@TableName("cms_explore_topic_image")
-public class ExploreTopicImagePo implements Serializable {
+@TableName("cms_explore_card_image")
+public class ExploreCardImagePo implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @TableField("topic_revision_id")
-    private String topicRevisionId;
+    @TableField("card_revision_id")
+    private String cardRevisionId;
 
     @TableField("sort_no")
     private Integer sortNo;

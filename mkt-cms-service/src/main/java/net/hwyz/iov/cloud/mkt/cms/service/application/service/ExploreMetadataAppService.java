@@ -17,7 +17,8 @@ import java.util.stream.Collectors;
 /**
  * 探索页管理元数据应用服务。
  * <p>
- * MKT-CMS-DSN-CR-003 §6.1：下发组件、来源/目标类型、资源白名单、routeCode、约束和契约版本；
+ * MKT-CMS-DSN-CR-003 §6.1 / MKT-CMS-DSN-CR-006 §19.4：下发组件、来源/目标类型、卡片样式、
+ * 资源白名单、routeCode、约束和契约版本；
  * 管理端不得硬编码白名单或取值范围。
  *
  * @author hwyz_leo
@@ -45,7 +46,7 @@ public class ExploreMetadataAppService {
         view.put("nativeRouteCodes", sorted(properties.getNativeRouteCodes()));
         view.put("nativeParamKeys", sorted(properties.getNativeParamKeys()));
         view.put("imageMimeTypes", List.of("image/jpeg", "image/png", "image/webp"));
-        view.put("topicStyles", List.of("ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST"));
+        view.put("cardStyles", List.of("CAROUSEL", "ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST"));
         view.put("articleImageLayouts", List.of("SINGLE", "TWO_COLUMNS", "ONE_LARGE_TWO_SMALL",
                 "TWO_BY_TWO", "THREE_COLUMNS", "NINE_GRID_WITH_COUNT"));
 
@@ -54,8 +55,8 @@ public class ExploreMetadataAppService {
         constraints.put("maxSummaryLength", 1024);
         constraints.put("maxPageComponents", 20);
         constraints.put("maxArticleImages", 9);
-        constraints.put("maxTopicImages", 9);
-        constraints.put("topicColumns", List.of(2, 3, 4));
+        constraints.put("maxCardImages", 9);
+        constraints.put("cardColumns", List.of(2, 3, 4));
         constraints.put("feedPageSizeDefault", properties.getFeedPageSizeDefault());
         constraints.put("feedPageSizeMax", properties.getFeedPageSizeMax());
         constraints.put("itemTimeRule", "endAt 必须晚于 startAt；endAt 不含");

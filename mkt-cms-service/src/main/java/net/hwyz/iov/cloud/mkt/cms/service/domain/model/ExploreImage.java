@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
  * <p>
  * MKT-CMS-DSN-CR-003 §4.3：仅允许 JPEG/PNG/WebP，必须记录宽高、MIME、大小和 HTTPS URL；
  * 手机端按宽高字段预留位置，避免布局跳动。
- * MKT-CMS-DSN-CR-005 §5.1：专题图片增加详情可见标志，缺省与存量数据均为 true；
+ * MKT-CMS-DSN-CR-005 §5.1：卡片图片增加详情可见标志，缺省与存量数据均为 true；
  * 文章图集不开放该运营配置。
  *
  * @author hwyz_leo
@@ -32,7 +32,7 @@ public class ExploreImage {
     private Long size;
 
     /**
-     * 是否进入详情图集；仅专题图片使用，null 按 true 兼容
+     * 是否进入详情图集；仅卡片图片使用，null 按 true 兼容
      */
     private Boolean showInDetail;
 

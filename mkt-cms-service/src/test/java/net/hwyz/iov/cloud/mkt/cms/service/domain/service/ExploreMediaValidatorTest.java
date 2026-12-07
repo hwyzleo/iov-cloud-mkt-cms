@@ -64,12 +64,12 @@ class ExploreMediaValidatorTest {
     }
 
     @Test
-    @DisplayName("ARTICLE/TOPIC 目标必须包含业务标识与修订标识")
+    @DisplayName("ARTICLE/CARD 目标必须包含业务标识与修订标识")
     void 目标结构() {
         assertDoesNotThrow(() -> validator.validateTarget(ExploreTarget.builder()
                 .type(ExploreTargetType.ARTICLE).refId("ea_1").revisionId("ear_1").build()));
         assertThrows(ExploreException.class, () -> validator.validateTarget(ExploreTarget.builder()
-                .type(ExploreTargetType.TOPIC).refId("et_1").build()));
+                .type(ExploreTargetType.CARD).refId("ec_1").build()));
         assertThrows(ExploreException.class, () -> validator.validateTarget(null));
     }
 

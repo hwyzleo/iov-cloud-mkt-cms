@@ -9,9 +9,9 @@ import net.hwyz.iov.cloud.framework.web.controller.BaseController;
 import net.hwyz.iov.cloud.framework.web.util.PageUtil;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.assembler.ExploreWebAssembler;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.support.OperatorResolver;
-import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreBannerRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreContentPublishRequest;
-import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreBannerAppService;
+import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreCardRequest;
+import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreCardAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreContentSearchCriteria;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,23 +26,23 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 探索页 Banner 管理。
+ * 探索页卡片管理（有序文章条目与四类跳转目标）。
  *
  * @author hwyz_leo
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/mpt/explore/v1/banners")
-public class MptExploreBannerController extends BaseController {
+@RequestMapping("/api/mpt/explore/v1/cards")
+public class MptExploreCardController extends BaseController {
 
-    private final ExploreBannerAppService bannerAppService;
+    private final ExploreCardAppService cardAppService;
 
     /**
-     * Banner 物理分页检索
+     * 卡片物理分页检索
      *
      * @param status  根实体状态
-     * @param keyword 标题模糊
-     * @return Banner 分页列表
+     * @param keyword 名称模糊
+     * @return 卡片分页列表
      */
     @RequiresPermissions("mkt:cms:explore:query")
     @GetMapping("/list")
@@ -50,81 +50,81 @@ public class MptExploreBannerController extends BaseController {
             @RequestParam(value = "status", required = false) String status,
             @RequestParam(value = "keyword", required = false) String keyword) {
         startPage();
-        List<Map<String, Object>> list = PageUtil.convert(bannerAppService.search(
+        List<Map<String, Object>> list = PageUtil.convert(cardAppService.search(
                         ExploreContentSearchCriteria.builder()
                                 .status(status)
                                 .keyword(keyword)
                                 .build()),
-                ExploreWebAssembler::toBannerListView);
+                ExploreWebAssembler::toCardListView);
         return ApiResponse.ok(getPageResult(list));
     }
 
     /**
-     * 新建 Banner 草稿
+     * 新建卡片草稿
      *
      * @param request 新建请求
-     * @return Banner 详情
+     * @return 卡片详情
      */
     @RequiresPermissions("mkt:cms:explore:add")
     @PostMapping
-    public ApiResponse<Map<String, Object>> create(@RequestBody @Valid ExploreBannerRequest request) {
-        return ApiResponse.ok(ExploreWebAssembler.toBannerView(bannerAppService.create(
+    public ApiResponse<Map<String, Object>> create(@RequestBody @Valid ExploreCardRequest request) {
+        return ApiResponse.ok(ExploreWebAssembler.toCardView(cardAppService.create(
                 ExploreWebAssembler.toCmd(null, request, OperatorResolver.currentOperator()))));
     }
 
     /**
-     * 查询 Banner 详情
+     * 查询卡片详情
      *
-     * @param bannerId Banner 标识
-     * @return Banner 详情
+     * @param cardId 卡片标识
+     * @return 卡片详情
      */
     @RequiresPermissions("mkt:cms:explore:query")
-    @GetMapping("/{bannerId}")
-    public ApiResponse<Map<String, Object>> get(@PathVariable("bannerId") String bannerId) {
-        return ApiResponse.ok(ExploreWebAssembler.toBannerView(bannerAppService.get(bannerId)));
+    @GetMapping("/{cardId}")
+    public ApiResponse<Map<String, Object>> get(@PathVariable("cardId") String cardId) {
+        return ApiResponse.ok(ExploreWebAssembler.toCardView(cardAppService.get(cardId)));
     }
 
     /**
-     * 修改 Banner（携带 lockVersion）
+     * 修改卡片（携带 lockVersion）
      *
-     * @param bannerId Banner 标识
-     * @param request  修改请求
-     * @return Banner 详情
+     * @param cardId 卡片标识
+     * @param request 修改请求
+     * @return 卡片详情
      */
     @RequiresPermissions("mkt:cms:explore:edit")
-    @PutMapping("/{bannerId}")
-    public ApiResponse<Map<String, Object>> update(@PathVariable("bannerId") String bannerId,
-                                                   @RequestBody @Valid ExploreBannerRequest request) {
-        return ApiResponse.ok(ExploreWebAssembler.toBannerView(bannerAppService.update(
-                ExploreWebAssembler.toCmd(bannerId, request, OperatorResolver.currentOperator()))));
+    @PutMapping("/{cardId}")
+    public ApiResponse<Map<String, Object>> update(@PathVariable("cardId") String cardId,
+                                                   @RequestBody @Valid ExploreCardRequest request) {
+        return ApiResponse.ok(ExploreWebAssembler.toCardView(cardAppService.update(
+                ExploreWebAssembler.toCmd(cardId, request, OperatorResolver.currentOperator()))));
     }
 
     /**
      * 发布指定草稿修订
      *
-     * @param bannerId Banner 标识
-     * @param request  发布请求
-     * @return Banner 详情
+     * @param cardId 卡片标识
+     * @param request 发布请求
+     * @return 卡片详情
      */
     @RequiresPermissions("mkt:cms:explore:publish")
-    @PostMapping("/{bannerId}/action/publish")
+    @PostMapping("/{cardId}/action/publish")
     public ApiResponse<Map<String, Object>> publish(
-            @PathVariable("bannerId") String bannerId,
+            @PathVariable("cardId") String cardId,
             @RequestBody(required = false) ExploreContentPublishRequest request) {
-        return ApiResponse.ok(ExploreWebAssembler.toBannerView(bannerAppService.publish(
-                ExploreWebAssembler.toContentPublishCmd(bannerId, request, OperatorResolver.currentOperator()))));
+        return ApiResponse.ok(ExploreWebAssembler.toCardView(cardAppService.publish(
+                ExploreWebAssembler.toContentPublishCmd(cardId, request, OperatorResolver.currentOperator()))));
     }
 
     /**
-     * 立即下线 Banner
+     * 立即下线卡片
      *
-     * @param bannerId Banner 标识
-     * @return Banner 详情
+     * @param cardId 卡片标识
+     * @return 卡片详情
      */
     @RequiresPermissions("mkt:cms:explore:offline")
-    @PostMapping("/{bannerId}/action/offline")
-    public ApiResponse<Map<String, Object>> offline(@PathVariable("bannerId") String bannerId) {
-        return ApiResponse.ok(ExploreWebAssembler.toBannerView(bannerAppService.offline(
-                ExploreWebAssembler.toContentPublishCmd(bannerId, null, OperatorResolver.currentOperator()))));
+    @PostMapping("/{cardId}/action/offline")
+    public ApiResponse<Map<String, Object>> offline(@PathVariable("cardId") String cardId) {
+        return ApiResponse.ok(ExploreWebAssembler.toCardView(cardAppService.offline(
+                ExploreWebAssembler.toContentPublishCmd(cardId, null, OperatorResolver.currentOperator()))));
     }
 }

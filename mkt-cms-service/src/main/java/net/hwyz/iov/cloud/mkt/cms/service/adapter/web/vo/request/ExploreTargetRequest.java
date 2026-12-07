@@ -14,7 +14,7 @@ import java.util.Map;
 public class ExploreTargetRequest {
 
     /**
-     * ARTICLE / TOPIC / H5 / NATIVE
+     * ARTICLE / CARD / H5 / NATIVE
      */
     @NotBlank(message = "跳转类型不能为空")
     private String type;
@@ -25,12 +25,12 @@ public class ExploreTargetRequest {
     private String articleId;
 
     /**
-     * TOPIC 目标专题标识
+     * CARD 目标卡片标识
      */
-    private String topicId;
+    private String cardId;
 
     /**
-     * ARTICLE / TOPIC 目标修订标识
+     * ARTICLE / CARD 目标修订标识
      */
     private String revisionId;
 

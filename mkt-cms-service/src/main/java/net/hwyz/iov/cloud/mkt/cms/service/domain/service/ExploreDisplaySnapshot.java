@@ -14,6 +14,8 @@ import java.util.Map;
  * <p>
  * MKT-CMS-DSN-CR-003 §4.2 / D-016：display_snapshot 只保存经校验的卡片展示字段，
  * 不是任意业务 JSON；每个 itemType 使用固定 Schema 与版本号。
+ * MKT-CMS-DSN-CR-006 §19.3 / D-021：卡片条目与快照 itemType 统一为 CARD，
+ * 快照携带统一卡片字段（cardId、revisionId、name、summary、cover、images、imageCount、imageLayout、target）。
  *
  * @author hwyz_leo
  */
@@ -63,54 +65,33 @@ public final class ExploreDisplaySnapshot {
     }
 
     /**
-     * Banner 卡片快照
-     *
-     * @param bannerId   Banner 标识
-     * @param revisionId 修订标识
-     * @param title      标题
-     * @param image      主图
-     * @param target     跳转目标
-     * @return 快照
-     */
-    public static Map<String, Object> banner(String bannerId, String revisionId, String title,
-                                             ExploreImage image, ExploreTarget target) {
-        Map<String, Object> snapshot = base("BANNER");
-        snapshot.put("bannerId", bannerId);
-        snapshot.put("revisionId", revisionId);
-        snapshot.put("title", title);
-        putImage(snapshot, "image", image);
-        snapshot.put("target", target == null ? Map.of() : target.toView());
-        return snapshot;
-    }
-
-    /**
-     * 专题卡片快照（MKT-CMS-DSN-CR-004 §4.1：图集 + 已解析跳转目标）
+     * 统一卡片快照（MKT-CMS-DSN-CR-006 §19.3）
      * <p>
-     * MKT-CMS-DSN-CR-005 §5.2：封面始终取完整图集首图，images/imageCount/imageLayout
-     * 只描述 showInDetail=true 的详情子集；显式空子集不得回退封面。
+     * 封面始终取完整图集首图，images/imageCount/imageLayout 只描述 showInDetail=true 的详情子集；
+     * 目标为空表示卡片详情模式，统一解析为 CARD 自身详情目标。
      *
-     * @param topicId    专题标识
+     * @param cardId     卡片标识
      * @param revisionId 修订标识
      * @param name       名称
      * @param summary    摘要
      * @param images     有序图集
-     * @param target     已解析跳转目标（为空时回退为专题自身详情）
+     * @param target     已解析跳转目标（为空时回退为卡片自身详情）
      * @return 快照
      */
-    public static Map<String, Object> topic(String topicId, String revisionId, String name,
-                                            String summary, List<ExploreImage> images,
-                                            ExploreTarget target) {
-        Map<String, Object> snapshot = base("TOPIC");
-        snapshot.put("topicId", topicId);
+    public static Map<String, Object> card(String cardId, String revisionId, String name,
+                                           String summary, List<ExploreImage> images,
+                                           ExploreTarget target) {
+        Map<String, Object> snapshot = base("CARD");
+        snapshot.put("cardId", cardId);
         snapshot.put("revisionId", revisionId);
         snapshot.put("name", name);
         snapshot.put("summary", summary);
-        putImage(snapshot, "cover", ExploreTopicGallery.cover(images));
-        List<ExploreImage> detailImages = ExploreTopicGallery.detailImages(images);
+        putImage(snapshot, "cover", ExploreCardGallery.cover(images));
+        List<ExploreImage> detailImages = ExploreCardGallery.detailImages(images);
         snapshot.put("images", detailImages.stream().map(ExploreDisplaySnapshot::imageView).toList());
         snapshot.put("imageCount", detailImages.size());
         snapshot.put("imageLayout", ExploreImageLayout.of(detailImages.size()));
-        snapshot.put("target", target == null ? topicTarget(topicId, revisionId) : target.toView());
+        snapshot.put("target", target == null ? cardTarget(cardId, revisionId) : target.toView());
         return snapshot;
     }
 
@@ -130,16 +111,16 @@ public final class ExploreDisplaySnapshot {
     }
 
     /**
-     * 专题详情目标
+     * 卡片详情目标
      *
-     * @param topicId    专题标识
+     * @param cardId     卡片标识
      * @param revisionId 修订标识
      * @return 目标视图
      */
-    public static Map<String, Object> topicTarget(String topicId, String revisionId) {
+    public static Map<String, Object> cardTarget(String cardId, String revisionId) {
         Map<String, Object> target = new LinkedHashMap<>();
-        target.put("type", ExploreTargetType.TOPIC.name());
-        target.put("topicId", topicId);
+        target.put("type", ExploreTargetType.CARD.name());
+        target.put("cardId", cardId);
         target.put("revisionId", revisionId);
         return target;
     }
@@ -166,12 +147,6 @@ public final class ExploreDisplaySnapshot {
             snapshot.put(field, null);
             return;
         }
-        Map<String, Object> view = new LinkedHashMap<>();
-        view.put("url", image.getUrl());
-        view.put("width", image.getWidth());
-        view.put("height", image.getHeight());
-        view.put("mime", image.getMime());
-        view.put("size", image.getSize());
-        snapshot.put(field, view);
+        snapshot.put(field, imageView(image));
     }
 }

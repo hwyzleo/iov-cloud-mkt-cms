@@ -10,7 +10,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * 探索页专题修订（不可变快照）。
+ * 探索页卡片修订（不可变快照）。
  *
  * @author hwyz_leo
  */
@@ -18,13 +18,13 @@ import java.util.List;
 @Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
-public class ExploreTopicRevision {
+public class ExploreCardRevision {
 
     private Long id;
 
     private String revisionId;
 
-    private String topicId;
+    private String cardId;
 
     private int revisionNo;
 
@@ -42,7 +42,7 @@ public class ExploreTopicRevision {
     private List<ExploreImage> images;
 
     /**
-     * 跳转目标；为空表示专题详情模式（打开本专题详情页）
+     * 跳转目标；为空表示卡片详情模式（打开本卡片详情页）
      */
     private ExploreTarget target;
 
@@ -65,7 +65,7 @@ public class ExploreTopicRevision {
      * @param now      服务端时间
      * @return 已发布修订
      */
-    public ExploreTopicRevision published(String operator, Instant now) {
+    public ExploreCardRevision published(String operator, Instant now) {
         return toBuilder()
                 .status(ExploreRevisionStatus.PUBLISHED)
                 .publishedAt(now)

@@ -28,7 +28,7 @@ public class ExploreImageRequest {
     private Long size;
 
     /**
-     * 是否进入详情图集；仅专题图片使用，缺省 true
+     * 是否进入详情图集；仅卡片图片使用，缺省 true
      */
     private Boolean showInDetail;
 }

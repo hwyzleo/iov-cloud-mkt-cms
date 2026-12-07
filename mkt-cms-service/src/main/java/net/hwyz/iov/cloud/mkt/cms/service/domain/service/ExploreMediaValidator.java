@@ -166,7 +166,7 @@ public class ExploreMediaValidator {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "跳转目标不能为空");
         }
         switch (target.getType()) {
-            case ARTICLE, TOPIC -> {
+            case ARTICLE, CARD -> {
                 if (!StringUtils.hasText(target.getRefId()) || !StringUtils.hasText(target.getRevisionId())) {
                     throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
                             target.getType().name() + " 目标必须包含业务标识与修订标识");

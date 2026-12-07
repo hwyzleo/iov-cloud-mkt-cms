@@ -12,12 +12,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 专题封面/详情图集派生测试（MKT-CMS-DSN-CR-005 §5.2 / AT-028）。
+ * 卡片封面/详情图集派生测试（MKT-CMS-DSN-CR-005 §5.2 / AT-028）。
  *
  * @author hwyz_leo
  */
-@DisplayName("专题封面与详情图集派生")
-class ExploreTopicGalleryTest {
+@DisplayName("卡片封面与详情图集派生")
+class ExploreCardGalleryTest {
 
     @Test
     @DisplayName("封面始终取完整图集首图，首图 showInDetail=false 不影响封面")
@@ -25,8 +25,8 @@ class ExploreTopicGalleryTest {
         ExploreImage first = image("first.png", false);
         ExploreImage second = image("second.png", true);
 
-        assertEquals("first.png", ExploreTopicGallery.cover(List.of(first, second)).getUrl());
-        assertEquals(List.of(second), ExploreTopicGallery.detailImages(List.of(first, second)));
+        assertEquals("first.png", ExploreCardGallery.cover(List.of(first, second)).getUrl());
+        assertEquals(List.of(second), ExploreCardGallery.detailImages(List.of(first, second)));
     }
 
     @Test
@@ -38,7 +38,7 @@ class ExploreTopicGalleryTest {
                 image("c.png", null),
                 image("d.png", true));
 
-        List<String> detailUrls = ExploreTopicGallery.detailImages(images).stream()
+        List<String> detailUrls = ExploreCardGallery.detailImages(images).stream()
                 .map(ExploreImage::getUrl)
                 .toList();
 
@@ -48,10 +48,10 @@ class ExploreTopicGalleryTest {
     @Test
     @DisplayName("空图集：封面为空、详情为空")
     void 空图集() {
-        assertNull(ExploreTopicGallery.cover(List.of()));
-        assertNull(ExploreTopicGallery.cover(null));
-        assertTrue(ExploreTopicGallery.detailImages(List.of()).isEmpty());
-        assertTrue(ExploreTopicGallery.detailImages(null).isEmpty());
+        assertNull(ExploreCardGallery.cover(List.of()));
+        assertNull(ExploreCardGallery.cover(null));
+        assertTrue(ExploreCardGallery.detailImages(List.of()).isEmpty());
+        assertTrue(ExploreCardGallery.detailImages(null).isEmpty());
     }
 
     @Test
@@ -59,8 +59,8 @@ class ExploreTopicGalleryTest {
     void 全部隐藏() {
         List<ExploreImage> images = List.of(image("a.png", false), image("b.png", false));
 
-        assertTrue(ExploreTopicGallery.detailImages(images).isEmpty());
-        assertEquals("a.png", ExploreTopicGallery.cover(images).getUrl());
+        assertTrue(ExploreCardGallery.detailImages(images).isEmpty());
+        assertEquals("a.png", ExploreCardGallery.cover(images).getUrl());
     }
 
     @Test
@@ -69,7 +69,7 @@ class ExploreTopicGalleryTest {
         ExploreImage image = image("a.png", null);
 
         assertTrue(image.detailVisible());
-        assertEquals(1, ExploreTopicGallery.detailImages(List.of(image)).size());
+        assertEquals(1, ExploreCardGallery.detailImages(List.of(image)).size());
         assertFalse(image("b.png", false).detailVisible());
     }
 

@@ -14,14 +14,13 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannelRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopic;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicItem;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRevision;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreArticleRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreBannerRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreChannelRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExplorePageRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreTopicRepository;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreCardRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCursorCodec;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ExploreProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,9 +66,7 @@ class ExploreMobileQueryAppServiceTest {
     @Mock
     private ExploreArticleRepository articleRepository;
     @Mock
-    private ExploreTopicRepository topicRepository;
-    @Mock
-    private ExploreBannerRepository bannerRepository;
+    private ExploreCardRepository cardRepository;
     @Mock
     private ExplorePageContentService contentService;
     @Mock
@@ -80,7 +77,7 @@ class ExploreMobileQueryAppServiceTest {
     @BeforeEach
     void setUp() {
         mobileQueryAppService = new ExploreMobileQueryAppService(channelRepository, pageRepository,
-                articleRepository, topicRepository, bannerRepository, contentService, cursorCodec,
+                articleRepository, cardRepository, contentService, cursorCodec,
                 new ExploreProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -107,39 +104,39 @@ class ExploreMobileQueryAppServiceTest {
     void 拒绝非文章流组件() {
         stubCurrentPage();
         when(contentService.load("er_01")).thenReturn(List.of(
-                component("ecp_topic", ExploreComponentType.TOPIC_GRID),
+                component("ecp_card", ExploreComponentType.CARD_GRID),
                 component("ecp_feed", ExploreComponentType.ARTICLE_FEED)));
 
         ExploreException exception = assertThrows(ExploreException.class,
                 () -> mobileQueryAppService.articleFeed(
-                        "RECOMMEND", "ecp_topic", "er_01", null, null));
+                        "RECOMMEND", "ecp_card", "er_01", null, null));
 
         assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, exception.getErrorCode());
         verify(pageRepository, never()).feedPage(anyString(), any(), any(), anyInt());
     }
 
     @Test
-    @DisplayName("专题详情返回图集、数量与布局，封面取首图")
-    void 专题详情图集契约() {
-        when(topicRepository.findByTopicId("tp_01")).thenReturn(Optional.of(ExploreTopic.builder()
-                .topicId("tp_01")
+    @DisplayName("卡片详情返回图集、数量与布局，封面取首图")
+    void 卡片详情图集契约() {
+        when(cardRepository.findByCardId("cd_01")).thenReturn(Optional.of(ExploreCard.builder()
+                .cardId("cd_01")
                 .status(ExploreContentStatus.PUBLISHED)
-                .currentRevisionId("tr_01")
+                .currentRevisionId("cr_01")
                 .lockVersion(1)
                 .build()));
-        when(topicRepository.findRevision("tr_01")).thenReturn(Optional.of(ExploreTopicRevision.builder()
-                .revisionId("tr_01")
-                .topicId("tp_01")
+        when(cardRepository.findRevision("cr_01")).thenReturn(Optional.of(ExploreCardRevision.builder()
+                .revisionId("cr_01")
+                .cardId("cd_01")
                 .revisionNo(1)
                 .status(ExploreRevisionStatus.PUBLISHED)
-                .name("专题")
+                .name("卡片")
                 .summary("摘要")
                 .build()));
-        when(topicRepository.findRevisionImages("tr_01"))
+        when(cardRepository.findRevisionImages("cr_01"))
                 .thenReturn(List.of(image("a.png"), image("b.png"), image("c.png")));
-        when(topicRepository.listItemsAfter("tr_01", null, 11)).thenReturn(List.of());
+        when(cardRepository.listItemsAfter("cr_01", null, 11)).thenReturn(List.of());
 
-        Map<String, Object> detail = mobileQueryAppService.topicDetail("tp_01", "tr_01", null, 10);
+        Map<String, Object> detail = mobileQueryAppService.cardDetail("cd_01", "cr_01", null, 10);
 
         assertEquals(3, detail.get("imageCount"));
         assertEquals("ONE_LARGE_TWO_SMALL", detail.get("imageLayout"));
@@ -154,31 +151,31 @@ class ExploreMobileQueryAppServiceTest {
     }
 
     @Test
-    @DisplayName("专题详情非空文章条目携带 itemId 与 sortNo，避免手机端全量丢弃")
-    void 专题详情文章条目契约() {
-        when(topicRepository.findByTopicId("tp_01")).thenReturn(Optional.of(ExploreTopic.builder()
-                .topicId("tp_01")
+    @DisplayName("卡片详情非空文章条目携带 itemId 与 sortNo，避免手机端全量丢弃")
+    void 卡片详情文章条目契约() {
+        when(cardRepository.findByCardId("cd_01")).thenReturn(Optional.of(ExploreCard.builder()
+                .cardId("cd_01")
                 .status(ExploreContentStatus.PUBLISHED)
-                .currentRevisionId("tr_01")
+                .currentRevisionId("cr_01")
                 .lockVersion(1)
                 .build()));
-        when(topicRepository.findRevision("tr_01")).thenReturn(Optional.of(ExploreTopicRevision.builder()
-                .revisionId("tr_01")
-                .topicId("tp_01")
+        when(cardRepository.findRevision("cr_01")).thenReturn(Optional.of(ExploreCardRevision.builder()
+                .revisionId("cr_01")
+                .cardId("cd_01")
                 .revisionNo(1)
                 .status(ExploreRevisionStatus.PUBLISHED)
-                .name("专题")
+                .name("卡片")
                 .summary("摘要")
                 .build()));
-        when(topicRepository.findRevisionImages("tr_01")).thenReturn(List.of(image("a.png")));
-        when(topicRepository.listItemsAfter("tr_01", null, 11)).thenReturn(List.of(
-                topicItem("arv_01", "ar_01", 10, "文章一"),
-                topicItem("arv_02", "ar_02", 20, "文章二")));
+        when(cardRepository.findRevisionImages("cr_01")).thenReturn(List.of(image("a.png")));
+        when(cardRepository.listItemsAfter("cr_01", null, 11)).thenReturn(List.of(
+                cardItem("arv_01", "ar_01", 10, "文章一"),
+                cardItem("arv_02", "ar_02", 20, "文章二")));
         when(articleRepository.findByIds(any())).thenReturn(List.of(
                 ExploreArticle.builder().articleId("ar_01").status(ExploreContentStatus.PUBLISHED).build(),
                 ExploreArticle.builder().articleId("ar_02").status(ExploreContentStatus.PUBLISHED).build()));
 
-        Map<String, Object> detail = mobileQueryAppService.topicDetail("tp_01", "tr_01", null, 10);
+        Map<String, Object> detail = mobileQueryAppService.cardDetail("cd_01", "cr_01", null, 10);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
@@ -194,16 +191,16 @@ class ExploreMobileQueryAppServiceTest {
     }
 
     @Test
-    @DisplayName("专题详情 images/imageCount/imageLayout 只按 showInDetail=true 子集计算")
-    void 专题详情仅返回详情可见子集() {
-        stubPublishedTopicRevision();
-        when(topicRepository.findRevisionImages("tr_01")).thenReturn(List.of(
+    @DisplayName("卡片详情 images/imageCount/imageLayout 只按 showInDetail=true 子集计算")
+    void 卡片详情仅返回详情可见子集() {
+        stubPublishedCardRevision();
+        when(cardRepository.findRevisionImages("cr_01")).thenReturn(List.of(
                 image("a.png"),
                 image("b.png").toBuilder().showInDetail(false).build(),
                 image("c.png").toBuilder().showInDetail(true).build()));
-        when(topicRepository.listItemsAfter("tr_01", null, 11)).thenReturn(List.of());
+        when(cardRepository.listItemsAfter("cr_01", null, 11)).thenReturn(List.of());
 
-        Map<String, Object> detail = mobileQueryAppService.topicDetail("tp_01", "tr_01", null, 10);
+        Map<String, Object> detail = mobileQueryAppService.cardDetail("cd_01", "cr_01", null, 10);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> images = (List<Map<String, Object>>) detail.get("images");
@@ -220,13 +217,13 @@ class ExploreMobileQueryAppServiceTest {
     @Test
     @DisplayName("全部图片 showInDetail=false 时详情显式为空，不回退封面")
     void 详情全隐藏时为空集合() {
-        stubPublishedTopicRevision();
-        when(topicRepository.findRevisionImages("tr_01")).thenReturn(List.of(
+        stubPublishedCardRevision();
+        when(cardRepository.findRevisionImages("cr_01")).thenReturn(List.of(
                 image("a.png").toBuilder().showInDetail(false).build(),
                 image("b.png").toBuilder().showInDetail(false).build()));
-        when(topicRepository.listItemsAfter("tr_01", null, 11)).thenReturn(List.of());
+        when(cardRepository.listItemsAfter("cr_01", null, 11)).thenReturn(List.of());
 
-        Map<String, Object> detail = mobileQueryAppService.topicDetail("tp_01", "tr_01", null, 10);
+        Map<String, Object> detail = mobileQueryAppService.cardDetail("cd_01", "cr_01", null, 10);
 
         assertEquals(0, detail.get("imageCount"));
         assertEquals("SINGLE", detail.get("imageLayout"));
@@ -236,32 +233,32 @@ class ExploreMobileQueryAppServiceTest {
         assertEquals("https://assets.example/a.png", cover.get("url"));
     }
 
-    private void stubPublishedTopicRevision() {
-        when(topicRepository.findByTopicId("tp_01")).thenReturn(Optional.of(ExploreTopic.builder()
-                .topicId("tp_01")
+    private void stubPublishedCardRevision() {
+        when(cardRepository.findByCardId("cd_01")).thenReturn(Optional.of(ExploreCard.builder()
+                .cardId("cd_01")
                 .status(ExploreContentStatus.PUBLISHED)
-                .currentRevisionId("tr_01")
+                .currentRevisionId("cr_01")
                 .lockVersion(1)
                 .build()));
-        when(topicRepository.findRevision("tr_01")).thenReturn(Optional.of(ExploreTopicRevision.builder()
-                .revisionId("tr_01")
-                .topicId("tp_01")
+        when(cardRepository.findRevision("cr_01")).thenReturn(Optional.of(ExploreCardRevision.builder()
+                .revisionId("cr_01")
+                .cardId("cd_01")
                 .revisionNo(1)
                 .status(ExploreRevisionStatus.PUBLISHED)
-                .name("专题")
+                .name("卡片")
                 .summary("摘要")
                 .build()));
     }
 
-    private ExploreTopicItem topicItem(String articleRevisionId, String articleId, int sortNo,
+    private ExploreCardItem cardItem(String articleRevisionId, String articleId, int sortNo,
                                        String title) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("schemaVersion", 1);
         snapshot.put("itemType", "ARTICLE");
         snapshot.put("articleId", articleId);
         snapshot.put("title", title);
-        return ExploreTopicItem.builder()
-                .topicRevisionId("tr_01")
+        return ExploreCardItem.builder()
+                .cardRevisionId("cr_01")
                 .articleRevisionId(articleRevisionId)
                 .sortNo(sortNo)
                 .displaySnapshot(snapshot)

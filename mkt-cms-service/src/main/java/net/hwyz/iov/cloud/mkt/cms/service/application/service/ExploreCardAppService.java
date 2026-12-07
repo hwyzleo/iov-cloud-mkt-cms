@@ -3,8 +3,8 @@ package net.hwyz.iov.cloud.mkt.cms.service.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreTopicCmd;
-import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreTopicView;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreCardCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreCardView;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreAction;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreContentStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreRevisionStatus;
@@ -22,12 +22,12 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreContentSearchCrite
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreOperation;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopic;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicItem;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRevision;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreArticleRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreOperationRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreTopicRepository;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreCardRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreDisplaySnapshot;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreMediaValidator;
 import org.springframework.stereotype.Service;
@@ -43,231 +43,231 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 探索页专题应用服务（不可变专题修订、有序文章条目、目标校验与发布/下线）。
+ * 探索页卡片应用服务（不可变卡片修订、有序文章条目、目标校验与发布/下线）。
  *
  * @author hwyz_leo
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class ExploreTopicAppService {
+public class ExploreCardAppService {
 
     /**
-     * 专题图集上限（与文章图集一致）
+     * 卡片图集上限（与文章图集一致）
      */
-    private static final int MAX_TOPIC_IMAGES = 9;
+    private static final int MAX_CARD_IMAGES = 9;
 
-    private final ExploreTopicRepository topicRepository;
+    private final ExploreCardRepository cardRepository;
     private final ExploreArticleRepository articleRepository;
     private final ExploreOperationRepository operationRepository;
     private final ExploreMediaValidator mediaValidator;
     private final ExploreTargetAppService targetAppService;
     private final Clock clock;
 
-    public List<ExploreTopicView> search(ExploreContentSearchCriteria criteria) {
-        List<ExploreTopic> topics = topicRepository.search(criteria);
-        Map<String, ExploreTopicRevision> revisionsByTopic = new LinkedHashMap<>();
+    public List<ExploreCardView> search(ExploreContentSearchCriteria criteria) {
+        List<ExploreCard> cards = cardRepository.search(criteria);
+        Map<String, ExploreCardRevision> revisionsByCard = new LinkedHashMap<>();
         List<String> revisionIds = new ArrayList<>();
-        for (ExploreTopic topic : topics) {
-            ExploreTopicRevision revision = latestRevision(topic);
+        for (ExploreCard card : cards) {
+            ExploreCardRevision revision = latestRevision(card);
             if (revision == null) {
                 continue;
             }
-            revisionsByTopic.put(topic.getTopicId(), revision);
+            revisionsByCard.put(card.getCardId(), revision);
             revisionIds.add(revision.getRevisionId());
         }
-        Map<String, List<ExploreImage>> images = topicRepository.findRevisionImagesByIds(revisionIds);
-        return ExplorePageList.map(topics, topic -> buildView(topic, revisionsByTopic.get(topic.getTopicId()), images));
+        Map<String, List<ExploreImage>> images = cardRepository.findRevisionImagesByIds(revisionIds);
+        return ExplorePageList.map(cards, card -> buildView(card, revisionsByCard.get(card.getCardId()), images));
     }
 
-    public ExploreTopicView get(String topicId) {
-        ExploreTopic topic = topicRepository.findByTopicId(topicId)
+    public ExploreCardView get(String cardId) {
+        ExploreCard card = cardRepository.findByCardId(cardId)
                 .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                        "专题不存在: " + topicId));
-        ExploreTopicRevision revision = latestRevision(topic);
+                        "卡片不存在: " + cardId));
+        ExploreCardRevision revision = latestRevision(card);
         if (revision == null) {
-            return new ExploreTopicView(topic, null, List.of());
+            return new ExploreCardView(card, null, List.of());
         }
-        return new ExploreTopicView(topic,
-                withImages(revision, topicRepository.findRevisionImages(revision.getRevisionId())),
-                topicRepository.listItems(revision.getRevisionId()));
+        return new ExploreCardView(card,
+                withImages(revision, cardRepository.findRevisionImages(revision.getRevisionId())),
+                cardRepository.listItems(revision.getRevisionId()));
     }
 
-    private ExploreTopicView buildView(ExploreTopic topic, ExploreTopicRevision revision,
+    private ExploreCardView buildView(ExploreCard card, ExploreCardRevision revision,
                                        Map<String, List<ExploreImage>> images) {
         if (revision == null) {
-            return new ExploreTopicView(topic, null, List.of());
+            return new ExploreCardView(card, null, List.of());
         }
-        return new ExploreTopicView(topic,
+        return new ExploreCardView(card,
                 withImages(revision, images == null ? null : images.get(revision.getRevisionId())),
-                topicRepository.listItems(revision.getRevisionId()));
+                cardRepository.listItems(revision.getRevisionId()));
     }
 
     /**
-     * 新建专题（根实体 + 草稿修订 + 有序文章条目）
+     * 新建卡片（根实体 + 草稿修订 + 有序文章条目）
      *
      * @param cmd 新建命令
-     * @return 专题管理视图
+     * @return 卡片管理视图
      */
     @Transactional(rollbackFor = Exception.class)
-    public ExploreTopicView create(ExploreTopicCmd cmd) {
+    public ExploreCardView create(ExploreCardCmd cmd) {
         String operator = ExploreGuard.requireOperator(cmd.getOperator());
         Instant now = Instant.now(clock);
-        String topicId = ExploreIdGenerator.topicId();
-        ExploreTopic topic = ExploreTopic.create(topicId, operator, now);
-        ExploreTopicRevision revision = buildRevision(topicId, 1, cmd, operator, now);
-        topicRepository.insert(topic);
-        topicRepository.insertRevision(revision);
-        topicRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
-        topicRepository.replaceItems(revision.getRevisionId(),
+        String cardId = ExploreIdGenerator.cardId();
+        ExploreCard card = ExploreCard.create(cardId, operator, now);
+        ExploreCardRevision revision = buildRevision(cardId, 1, cmd, operator, now);
+        cardRepository.insert(card);
+        cardRepository.insertRevision(revision);
+        cardRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
+        cardRepository.replaceItems(revision.getRevisionId(),
                 buildItems(revision.getRevisionId(), cmd.getArticleRevisionIds(), operator, now));
-        audit(ExploreAction.CREATE, topicId, operator, now, null);
-        log.info("探索页专题创建成功: topicId={}, operator={}", topicId, operator);
-        return get(topicId);
+        audit(ExploreAction.CREATE, cardId, operator, now, null);
+        log.info("探索页卡片创建成功: cardId={}, operator={}", cardId, operator);
+        return get(cardId);
     }
 
     /**
-     * 修改专题：草稿修订原地更新，否则创建新草稿修订
+     * 修改卡片：草稿修订原地更新，否则创建新草稿修订
      *
      * @param cmd 修改命令
-     * @return 专题管理视图
+     * @return 卡片管理视图
      */
     @Transactional(rollbackFor = Exception.class)
-    public ExploreTopicView update(ExploreTopicCmd cmd) {
+    public ExploreCardView update(ExploreCardCmd cmd) {
         String operator = ExploreGuard.requireOperator(cmd.getOperator());
         int expectedLockVersion = ExploreGuard.requireLockVersion(cmd.getLockVersion());
-        String topicId = ExploreGuard.requireText(cmd.getTopicId(), "专题标识", 64);
-        ExploreTopic topic = topicRepository.findByTopicIdForUpdate(topicId)
+        String cardId = ExploreGuard.requireText(cmd.getCardId(), "卡片标识", 64);
+        ExploreCard card = cardRepository.findByCardIdForUpdate(cardId)
                 .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                        "专题不存在: " + topicId));
-        if (topic.getLockVersion() != expectedLockVersion) {
+                        "卡片不存在: " + cardId));
+        if (card.getLockVersion() != expectedLockVersion) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
-                    "专题已被修改，请基于最新乐观锁版本重试");
+                    "卡片已被修改，请基于最新乐观锁版本重试");
         }
         Instant now = Instant.now(clock);
-        ExploreTopicRevision draft = topicRepository.findLatestDraft(topicId).orElse(null);
-        ExploreTopicRevision revision;
+        ExploreCardRevision draft = cardRepository.findLatestDraft(cardId).orElse(null);
+        ExploreCardRevision revision;
         if (draft != null) {
-            revision = buildRevision(topicId, draft.getRevisionNo(), cmd, operator, now)
+            revision = buildRevision(cardId, draft.getRevisionNo(), cmd, operator, now)
                     .toBuilder()
                     .revisionId(draft.getRevisionId())
                     .createBy(draft.getCreateBy())
                     .createTime(draft.getCreateTime())
                     .build();
-            if (topicRepository.updateDraftRevision(revision) == 0) {
+            if (cardRepository.updateDraftRevision(revision) == 0) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
-                        "专题草稿修订已被并发修改，请重试");
+                        "卡片草稿修订已被并发修改，请重试");
             }
-            topicRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
+            cardRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
         } else {
-            int nextRevisionNo = topicRepository.findLatestRevision(topicId)
+            int nextRevisionNo = cardRepository.findLatestRevision(cardId)
                     .map(latest -> latest.getRevisionNo() + 1)
                     .orElse(1);
-            revision = buildRevision(topicId, nextRevisionNo, cmd, operator, now);
-            topicRepository.insertRevision(revision);
-            topicRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
+            revision = buildRevision(cardId, nextRevisionNo, cmd, operator, now);
+            cardRepository.insertRevision(revision);
+            cardRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
         }
-        topicRepository.replaceItems(revision.getRevisionId(),
+        cardRepository.replaceItems(revision.getRevisionId(),
                 buildItems(revision.getRevisionId(), cmd.getArticleRevisionIds(), operator, now));
-        ExploreTopic updated = topic.touched(operator, now);
-        if (topicRepository.update(updated, expectedLockVersion) == 0) {
-            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, "专题已被并发修改，请重试");
+        ExploreCard updated = card.touched(operator, now);
+        if (cardRepository.update(updated, expectedLockVersion) == 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, "卡片已被并发修改，请重试");
         }
-        audit(ExploreAction.UPDATE, topicId, operator, now, "revisionNo=" + revision.getRevisionNo());
-        log.info("探索页专题修改成功: topicId={}, revisionNo={}, operator={}",
-                topicId, revision.getRevisionNo(), operator);
-        return get(topicId);
+        audit(ExploreAction.UPDATE, cardId, operator, now, "revisionNo=" + revision.getRevisionNo());
+        log.info("探索页卡片修改成功: cardId={}, revisionNo={}, operator={}",
+                cardId, revision.getRevisionNo(), operator);
+        return get(cardId);
     }
 
     /**
      * 发布指定草稿修订（默认最新草稿）
      *
      * @param cmd 发布命令
-     * @return 专题管理视图
+     * @return 卡片管理视图
      */
     @Transactional(rollbackFor = Exception.class)
-    public ExploreTopicView publish(ExploreContentPublishCmd cmd) {
+    public ExploreCardView publish(ExploreContentPublishCmd cmd) {
         String operator = ExploreGuard.requireOperator(cmd.getOperator());
-        String topicId = ExploreGuard.requireText(cmd.getObjectId(), "专题标识", 64);
-        ExploreTopic topic = topicRepository.findByTopicIdForUpdate(topicId)
+        String cardId = ExploreGuard.requireText(cmd.getObjectId(), "卡片标识", 64);
+        ExploreCard card = cardRepository.findByCardIdForUpdate(cardId)
                 .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                        "专题不存在: " + topicId));
-        ExploreTopicRevision revision = StringUtils.hasText(cmd.getRevisionId())
-                ? topicRepository.findRevision(cmd.getRevisionId().trim()).orElse(null)
-                : topicRepository.findLatestDraft(topicId).orElse(null);
-        if (revision == null || !topicId.equals(revision.getTopicId())) {
-            throw new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND, "待发布专题修订不存在");
+                        "卡片不存在: " + cardId));
+        ExploreCardRevision revision = StringUtils.hasText(cmd.getRevisionId())
+                ? cardRepository.findRevision(cmd.getRevisionId().trim()).orElse(null)
+                : cardRepository.findLatestDraft(cardId).orElse(null);
+        if (revision == null || !cardId.equals(revision.getCardId())) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND, "待发布卡片修订不存在");
         }
         if (revision.getStatus() == ExploreRevisionStatus.PUBLISHED) {
-            if (revision.getRevisionId().equals(topic.getCurrentRevisionId())) {
-                return get(topicId);
+            if (revision.getRevisionId().equals(card.getCurrentRevisionId())) {
+                return get(cardId);
             }
             throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
                     "已发布修订不可重复发布，请创建新草稿修订");
         }
-        validateTopicContentForPublish(revision);
+        validateCardContentForPublish(revision);
         validateItemsForPublish(revision.getRevisionId());
         Instant now = Instant.now(clock);
-        ExploreTopicRevision published = revision.published(operator, now);
-        if (topicRepository.publishRevision(published) == 0) {
+        ExploreCardRevision published = revision.published(operator, now);
+        if (cardRepository.publishRevision(published) == 0) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, "修订状态已变化，发布失败");
         }
-        ExploreTopic updated = topic.published(revision.getRevisionId(), operator, now);
-        if (topicRepository.update(updated, topic.getLockVersion()) == 0) {
+        ExploreCard updated = card.published(revision.getRevisionId(), operator, now);
+        if (cardRepository.update(updated, card.getLockVersion()) == 0) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
-                    "专题已被并发修改，发布失败");
+                    "卡片已被并发修改，发布失败");
         }
-        audit(ExploreAction.PUBLISH, topicId, operator, now, "revisionId=" + revision.getRevisionId());
-        log.info("探索页专题发布成功: topicId={}, revisionId={}", topicId, revision.getRevisionId());
-        return get(topicId);
+        audit(ExploreAction.PUBLISH, cardId, operator, now, "revisionId=" + revision.getRevisionId());
+        log.info("探索页卡片发布成功: cardId={}, revisionId={}", cardId, revision.getRevisionId());
+        return get(cardId);
     }
 
     /**
-     * 立即下线专题
+     * 立即下线卡片
      *
      * @param cmd 下线命令
-     * @return 专题管理视图
+     * @return 卡片管理视图
      */
     @Transactional(rollbackFor = Exception.class)
-    public ExploreTopicView offline(ExploreContentPublishCmd cmd) {
+    public ExploreCardView offline(ExploreContentPublishCmd cmd) {
         String operator = ExploreGuard.requireOperator(cmd.getOperator());
-        String topicId = ExploreGuard.requireText(cmd.getObjectId(), "专题标识", 64);
-        ExploreTopic topic = topicRepository.findByTopicIdForUpdate(topicId)
+        String cardId = ExploreGuard.requireText(cmd.getObjectId(), "卡片标识", 64);
+        ExploreCard card = cardRepository.findByCardIdForUpdate(cardId)
                 .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                        "专题不存在: " + topicId));
-        if (topic.getStatus() == ExploreContentStatus.OFFLINE) {
-            return get(topicId);
+                        "卡片不存在: " + cardId));
+        if (card.getStatus() == ExploreContentStatus.OFFLINE) {
+            return get(cardId);
         }
         Instant now = Instant.now(clock);
-        ExploreTopic updated = topic.offline(operator, now);
-        if (topicRepository.update(updated, topic.getLockVersion()) == 0) {
-            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, "专题已被并发修改，下线失败");
+        ExploreCard updated = card.offline(operator, now);
+        if (cardRepository.update(updated, card.getLockVersion()) == 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT, "卡片已被并发修改，下线失败");
         }
-        audit(ExploreAction.OFFLINE, topicId, operator, now, null);
-        log.info("探索页专题下线成功: topicId={}", topicId);
-        return get(topicId);
+        audit(ExploreAction.OFFLINE, cardId, operator, now, null);
+        log.info("探索页卡片下线成功: cardId={}", cardId);
+        return get(cardId);
     }
 
-    private ExploreTopicRevision latestRevision(ExploreTopic topic) {
-        return topicRepository.findLatestDraft(topic.getTopicId())
-                .or(() -> topic.getCurrentRevisionId() == null
-                        ? topicRepository.findLatestRevision(topic.getTopicId())
-                        : topicRepository.findRevision(topic.getCurrentRevisionId()))
+    private ExploreCardRevision latestRevision(ExploreCard card) {
+        return cardRepository.findLatestDraft(card.getCardId())
+                .or(() -> card.getCurrentRevisionId() == null
+                        ? cardRepository.findLatestRevision(card.getCardId())
+                        : cardRepository.findRevision(card.getCurrentRevisionId()))
                 .orElse(null);
     }
 
-    private ExploreTopicRevision buildRevision(String topicId, int revisionNo, ExploreTopicCmd cmd,
+    private ExploreCardRevision buildRevision(String cardId, int revisionNo, ExploreCardCmd cmd,
                                                String operator, Instant now) {
-        String name = ExploreGuard.requireText(cmd.getName(), "专题名称", 128);
-        String summary = ExploreGuard.optionalText(cmd.getSummary(), "专题摘要", 1024);
+        String name = ExploreGuard.requireText(cmd.getName(), "卡片名称", 128);
+        String summary = ExploreGuard.optionalText(cmd.getSummary(), "卡片摘要", 1024);
         List<ExploreImage> images = normalizeImages(cmd);
         ExploreImage cover = images.isEmpty() ? null : images.get(0);
-        ExploreTarget target = targetAppService.normalizeTopicTarget(topicId, cmd.getTarget());
+        ExploreTarget target = targetAppService.normalizeCardTarget(cardId, cmd.getTarget());
         List<String> articleRevisionIds = normalizeRevisionIds(cmd.getArticleRevisionIds());
         requireArticlesAllowed(target, articleRevisionIds);
-        return ExploreTopicRevision.builder()
-                .revisionId(ExploreIdGenerator.topicRevisionId())
-                .topicId(topicId)
+        return ExploreCardRevision.builder()
+                .revisionId(ExploreIdGenerator.cardRevisionId())
+                .cardId(cardId)
                 .revisionNo(revisionNo)
                 .status(ExploreRevisionStatus.DRAFT)
                 .name(name)
@@ -283,25 +283,25 @@ public class ExploreTopicAppService {
                 .build();
     }
 
-    private List<ExploreTopicItem> buildItems(String topicRevisionId, List<String> articleRevisionIds,
+    private List<ExploreCardItem> buildItems(String cardRevisionId, List<String> articleRevisionIds,
                                               String operator, Instant now) {
         List<String> revisionIds = normalizeRevisionIds(articleRevisionIds);
-        List<ExploreTopicItem> items = new ArrayList<>();
+        List<ExploreCardItem> items = new ArrayList<>();
         int sortNo = 10;
         for (String revisionId : revisionIds) {
             ExploreArticleRevision revision = articleRepository.findRevision(revisionId)
                     .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                            "专题条目文章修订不存在: " + revisionId));
+                            "卡片条目文章修订不存在: " + revisionId));
             if (revision.getStatus() != ExploreRevisionStatus.PUBLISHED) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "专题条目必须引用已发布文章修订: " + revisionId);
+                        "卡片条目必须引用已发布文章修订: " + revisionId);
             }
             ExploreArticle article = articleRepository.findByArticleId(revision.getArticleId())
                     .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                            "专题条目文章不存在: " + revision.getArticleId()));
+                            "卡片条目文章不存在: " + revision.getArticleId()));
             if (article.getStatus() != ExploreContentStatus.PUBLISHED) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "专题条目引用的文章已下线: " + revision.getArticleId());
+                        "卡片条目引用的文章已下线: " + revision.getArticleId());
             }
             Map<String, Object> snapshot = ExploreDisplaySnapshot.article(
                     article.getArticleId(), revision.getRevisionId(), article.getSourceType().name(),
@@ -309,8 +309,8 @@ public class ExploreTopicAppService {
                     articleRepository.findRevisionImages(revision.getRevisionId()),
                     revision.getAuthorName(), revision.getAuthorAvatarUrl(),
                     revision.getDisplayAt() == null ? null : DateTimeFormatter.ISO_INSTANT.format(revision.getDisplayAt()));
-            items.add(ExploreTopicItem.builder()
-                    .topicRevisionId(topicRevisionId)
+            items.add(ExploreCardItem.builder()
+                    .cardRevisionId(cardRevisionId)
                     .articleRevisionId(revisionId)
                     .sortNo(sortNo)
                     .displaySnapshot(snapshot)
@@ -324,21 +324,21 @@ public class ExploreTopicAppService {
         return items;
     }
 
-    private void validateItemsForPublish(String topicRevisionId) {
-        for (ExploreTopicItem item : topicRepository.listItems(topicRevisionId)) {
+    private void validateItemsForPublish(String cardRevisionId) {
+        for (ExploreCardItem item : cardRepository.listItems(cardRevisionId)) {
             ExploreArticleRevision revision = articleRepository.findRevision(item.getArticleRevisionId())
                     .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                            "专题条目文章修订不存在: " + item.getArticleRevisionId()));
+                            "卡片条目文章修订不存在: " + item.getArticleRevisionId()));
             if (revision.getStatus() != ExploreRevisionStatus.PUBLISHED) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "专题条目引用的文章修订未发布: " + item.getArticleRevisionId());
+                        "卡片条目引用的文章修订未发布: " + item.getArticleRevisionId());
             }
             ExploreArticle article = articleRepository.findByArticleId(revision.getArticleId())
                     .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                            "专题条目文章不存在: " + revision.getArticleId()));
+                            "卡片条目文章不存在: " + revision.getArticleId()));
             if (article.getStatus() != ExploreContentStatus.PUBLISHED) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "专题条目引用的文章已下线，无法发布专题: " + revision.getArticleId());
+                        "卡片条目引用的文章已下线，无法发布卡片: " + revision.getArticleId());
             }
         }
     }
@@ -351,11 +351,11 @@ public class ExploreTopicAppService {
         for (String id : articleRevisionIds) {
             if (!StringUtils.hasText(id)) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "专题条目文章修订标识不能为空");
+                        "卡片条目文章修订标识不能为空");
             }
             if (ids.contains(id.trim())) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "专题条目不允许重复引用同一文章修订: " + id);
+                        "卡片条目不允许重复引用同一文章修订: " + id);
             }
             ids.add(id.trim());
         }
@@ -389,21 +389,21 @@ public class ExploreTopicAppService {
     }
 
     /**
-     * 规范化专题图集（MKT-CMS-DSN-CR-004 §5.1）
+     * 规范化卡片图集（MKT-CMS-DSN-CR-006 §19.1）
      * <p>
      * images 缺省时兼容旧的单封面字段；images 非空时忽略独立 cover。
      *
      * @param cmd 新建/修改命令
      * @return 有序图集
      */
-    private List<ExploreImage> normalizeImages(ExploreTopicCmd cmd) {
+    private List<ExploreImage> normalizeImages(ExploreCardCmd cmd) {
         List<ExploreImage> images = cmd.getImages() == null ? List.of() : cmd.getImages();
         if (images.isEmpty() && cmd.getCover() != null) {
             images = List.of(cmd.getCover());
         }
-        if (images.size() > MAX_TOPIC_IMAGES) {
+        if (images.size() > MAX_CARD_IMAGES) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                    "专题图片最多 " + MAX_TOPIC_IMAGES + " 张");
+                    "卡片图片最多 " + MAX_CARD_IMAGES + " 张");
         }
         for (int index = 0; index < images.size(); index++) {
             ExploreImage image = images.get(index);
@@ -421,15 +421,15 @@ public class ExploreTopicAppService {
     }
 
     /**
-     * 校验非专题详情模式不得关联文章列表（MKT-CMS-DSN-CR-004 §3.1）
+     * 校验非卡片详情模式不得关联文章列表（MKT-CMS-DSN-CR-006 §19.1）
      *
-     * @param target             已规范化目标（null 表示专题详情模式）
+     * @param target             已规范化目标（null 表示卡片详情模式）
      * @param articleRevisionIds 文章修订集合
      */
     private void requireArticlesAllowed(ExploreTarget target, List<String> articleRevisionIds) {
         if (target != null && articleRevisionIds != null && !articleRevisionIds.isEmpty()) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                    "非专题详情模式的专题不允许关联文章列表");
+                    "非卡片详情模式的卡片不允许关联文章列表");
         }
     }
 
@@ -438,23 +438,23 @@ public class ExploreTopicAppService {
      *
      * @param revision 待发布修订
      */
-    private void validateTopicContentForPublish(ExploreTopicRevision revision) {
-        ExploreTarget target = targetAppService.normalizeTopicTarget(revision.getTopicId(), revision.getTarget());
-        List<String> articleRevisionIds = topicRepository.listItems(revision.getRevisionId()).stream()
-                .map(ExploreTopicItem::getArticleRevisionId)
+    private void validateCardContentForPublish(ExploreCardRevision revision) {
+        ExploreTarget target = targetAppService.normalizeCardTarget(revision.getCardId(), revision.getTarget());
+        List<String> articleRevisionIds = cardRepository.listItems(revision.getRevisionId()).stream()
+                .map(ExploreCardItem::getArticleRevisionId)
                 .toList();
         requireArticlesAllowed(target, articleRevisionIds);
-        List<ExploreImage> images = topicRepository.findRevisionImages(revision.getRevisionId());
-        if (images.size() > MAX_TOPIC_IMAGES) {
+        List<ExploreImage> images = cardRepository.findRevisionImages(revision.getRevisionId());
+        if (images.size() > MAX_CARD_IMAGES) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                    "专题图片最多 " + MAX_TOPIC_IMAGES + " 张");
+                    "卡片图片最多 " + MAX_CARD_IMAGES + " 张");
         }
         for (int index = 0; index < images.size(); index++) {
             mediaValidator.validateRequiredImage(images.get(index), "第 " + (index + 1) + " 张图片");
         }
     }
 
-    private ExploreTopicRevision withImages(ExploreTopicRevision revision, List<ExploreImage> images) {
+    private ExploreCardRevision withImages(ExploreCardRevision revision, List<ExploreImage> images) {
         if (revision == null) {
             return null;
         }
@@ -468,9 +468,9 @@ public class ExploreTopicAppService {
                 .build();
     }
 
-    private void audit(ExploreAction action, String topicId, String operator, Instant now, String detail) {
+    private void audit(ExploreAction action, String cardId, String operator, Instant now, String detail) {
         operationRepository.insert(ExploreOperation.success(ExploreIdGenerator.operationId(),
-                action, "EXPLORE_TOPIC", topicId, operator, now, null,
+                action, "EXPLORE_CARD", cardId, operator, now, null,
                 TraceContext.currentTraceId(), detail));
     }
 }

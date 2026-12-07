@@ -6,8 +6,8 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
 /**
  * 探索页跳转目标类型（判别联合）。
  * <p>
- * MKT-CMS-DSN-CR-003 §4.2 / D-012：
- * ARTICLE 必须有 articleId + revisionId；TOPIC 必须有 topicId + revisionId；
+ * MKT-CMS-DSN-CR-006 §19.3 / D-012：
+ * ARTICLE 必须有 articleId + revisionId；CARD 必须有 cardId + revisionId；
  * H5 必须是白名单 origin 的绝对 HTTPS URL；NATIVE 必须使用元数据下发的 routeCode 与受控参数。
  *
  * @author hwyz_leo
@@ -20,9 +20,9 @@ public enum ExploreTargetType {
     ARTICLE,
 
     /**
-     * 专题详情
+     * 卡片详情
      */
-    TOPIC,
+    CARD,
 
     /**
      * 白名单 H5 页面

@@ -111,12 +111,10 @@ class ExploreChannelLifecycleIT {
         jdbcTemplate.update("DELETE FROM cms_explore_page_component");
         jdbcTemplate.update("DELETE FROM cms_explore_page_current");
         jdbcTemplate.update("DELETE FROM cms_explore_page");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_image");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_item");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_revision");
-        jdbcTemplate.update("DELETE FROM cms_explore_topic");
-        jdbcTemplate.update("DELETE FROM cms_explore_banner_revision");
-        jdbcTemplate.update("DELETE FROM cms_explore_banner");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_image");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_item");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_revision");
+        jdbcTemplate.update("DELETE FROM cms_explore_card");
         jdbcTemplate.update("DELETE FROM cms_explore_article_revision");
         jdbcTemplate.update("DELETE FROM cms_explore_article");
         jdbcTemplate.update("DELETE FROM cms_explore_operation");
@@ -136,15 +134,15 @@ class ExploreChannelLifecycleIT {
     }
 
     @Test
-    @DisplayName("AT-029：V1.1.5 修订表/双指针/回填防重与 V1.1.6 详情可见默认 true")
+    @DisplayName("AT-029：V1.1.5 修订表/双指针/回填防重与卡片图集详情可见默认 true")
     void 迁移与存量兼容() {
         assertEquals(1, countTable("cms_explore_channel_revision"));
         assertEquals(1, countColumn("cms_explore_channel", "draft_revision_id"));
         assertEquals(1, countColumn("cms_explore_channel", "current_revision_id"));
-        assertEquals(1, countColumn("cms_explore_topic_image", "show_in_detail"));
+        assertEquals(1, countColumn("cms_explore_card_image", "show_in_detail"));
         assertEquals("1", jdbcTemplate.queryForObject(
                 "SELECT column_default FROM information_schema.columns WHERE table_schema = DATABASE()"
-                        + " AND table_name = 'cms_explore_topic_image' AND column_name = 'show_in_detail'",
+                        + " AND table_name = 'cms_explore_card_image' AND column_name = 'show_in_detail'",
                 String.class));
 
         for (String channelCode : PRESET_CHANNELS) {
@@ -188,14 +186,14 @@ class ExploreChannelLifecycleIT {
                 Integer.class, PRESET_CHANNELS.toArray());
         assertEquals(before, after);
 
-        jdbcTemplate.update("INSERT INTO cms_explore_topic_image"
-                        + " (topic_revision_id, sort_no, url, width, height, mime, size)"
-                        + " VALUES ('etr_default_probe', 10, 'https://assets.example/probe.png', 100, 100,"
+        jdbcTemplate.update("INSERT INTO cms_explore_card_image"
+                        + " (card_revision_id, sort_no, url, width, height, mime, size)"
+                        + " VALUES ('ecr_default_probe', 10, 'https://assets.example/probe.png', 100, 100,"
                         + " 'image/png', 1024)");
         assertEquals(1, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM cms_explore_topic_image WHERE topic_revision_id = 'etr_default_probe'"
+                "SELECT COUNT(*) FROM cms_explore_card_image WHERE card_revision_id = 'ecr_default_probe'"
                         + " AND show_in_detail = TRUE", Integer.class));
-        jdbcTemplate.update("DELETE FROM cms_explore_topic_image WHERE topic_revision_id = 'etr_default_probe'");
+        jdbcTemplate.update("DELETE FROM cms_explore_card_image WHERE card_revision_id = 'ecr_default_probe'");
     }
 
     @Test

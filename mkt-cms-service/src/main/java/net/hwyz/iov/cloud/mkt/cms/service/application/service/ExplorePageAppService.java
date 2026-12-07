@@ -308,21 +308,23 @@ public class ExplorePageAppService {
                         "组件排序不能为空、不得为负且不得重复");
             }
             String componentId = ExploreIdGenerator.componentId();
+            Map<String, Object> config = normalizeConfig(type, cmd.getConfig());
             ExplorePageComponent component = ExplorePageComponent.builder()
                     .componentId(componentId)
                     .pageId(pageId)
                     .componentType(type)
                     .sortNo(cmd.getSortNo())
-                    .config(normalizeConfig(type, cmd.getConfig()))
+                    .config(config)
                     .build();
-            List<ExplorePageItem> items = buildItems(type, componentId, cmd.getItems(), operator, now);
+            List<ExplorePageItem> items = buildItems(type, config, componentId, cmd.getItems(), operator, now);
             result.add(new ExploreComponentData(component, items));
         }
         return result;
     }
 
-    private List<ExplorePageItem> buildItems(ExploreComponentType componentType, String componentId,
-                                             List<ExplorePageSaveCmd.Item> items, String operator, Instant now) {
+    private List<ExplorePageItem> buildItems(ExploreComponentType componentType, Map<String, Object> config,
+                                             String componentId, List<ExplorePageSaveCmd.Item> items,
+                                             String operator, Instant now) {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
@@ -352,7 +354,9 @@ public class ExplorePageAppService {
                     .startAt(cmd.getStartAt())
                     .endAt(cmd.getEndAt())
                     .build();
-            result.add(contentService.resolveDraftItem(item));
+            boolean carousel = componentType == ExploreComponentType.CARD_GRID
+                    && "CAROUSEL".equals(String.valueOf(config.get("style")));
+            result.add(contentService.resolveDraftItem(item, carousel));
         }
         return result;
     }
@@ -380,40 +384,47 @@ public class ExplorePageAppService {
                 config.put("title", normalized);
             }
         }
-        if (type == ExploreComponentType.TOPIC_GRID) {
+        if (type == ExploreComponentType.CARD_GRID) {
             String style = config.get("style") == null ? "ADAPTIVE_GRID"
                     : String.valueOf(config.get("style")).trim().toUpperCase(java.util.Locale.ROOT);
-            if (!java.util.Set.of("ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST").contains(style)) {
+            if (!java.util.Set.of("CAROUSEL", "ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST")
+                    .contains(style)) {
                 throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "不支持的专题展示样式: " + style);
+                        "不支持的卡片展示样式: " + style);
             }
             config.put("style", style);
             if ("ADAPTIVE_GRID".equals(style)) {
-                int columns = configInt(config.get("columns"), 4, "专题网格列数");
+                int columns = configInt(config.get("columns"), 4, "卡片网格列数");
                 if (columns < 2 || columns > 4) {
                     throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                            "专题网格列数仅支持 2/3/4");
+                            "卡片网格列数仅支持 2/3/4");
                 }
                 config.put("columns", columns);
+                config.remove("intervalSeconds");
+            } else if ("CAROUSEL".equals(style)) {
+                int interval = configInt(config.get("intervalSeconds"), 5, "卡片轮播间隔");
+                if (interval < 3 || interval > 10) {
+                    throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                            "卡片轮播间隔仅支持 3～10 秒");
+                }
+                config.put("intervalSeconds", interval);
+                config.remove("columns");
             } else {
                 config.remove("columns");
+                config.remove("intervalSeconds");
             }
         }
-        if (type == ExploreComponentType.BANNER_CAROUSEL) {
-            int interval = configInt(config.get("intervalSeconds"), 5, "Banner 轮播间隔");
-            if (interval < 3 || interval > 10) {
-                throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                        "Banner 轮播间隔仅支持 3～10 秒");
-            }
-            config.put("intervalSeconds", interval);
+        if (type == ExploreComponentType.ARTICLE_FEED) {
+            config.remove("style");
+            config.remove("columns");
+            config.remove("intervalSeconds");
         }
         return config;
     }
 
     private ExploreItemType expectedItemType(ExploreComponentType componentType) {
         return switch (componentType) {
-            case BANNER_CAROUSEL -> ExploreItemType.BANNER;
-            case TOPIC_GRID -> ExploreItemType.TOPIC;
+            case CARD_GRID -> ExploreItemType.CARD;
             case ARTICLE_FEED -> ExploreItemType.ARTICLE;
         };
     }

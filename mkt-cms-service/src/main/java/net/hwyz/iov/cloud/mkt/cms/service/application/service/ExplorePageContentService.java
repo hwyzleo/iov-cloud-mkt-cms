@@ -12,19 +12,16 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.util.ExploreGuard;
 import net.hwyz.iov.cloud.mkt.cms.service.common.util.ExploreIdGenerator;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBanner;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreBannerRevision;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopic;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreArticleRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreBannerRepository;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreCardRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExplorePageRepository;
-import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreTopicRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreDisplaySnapshot;
 import org.springframework.stereotype.Service;
 
@@ -39,6 +36,8 @@ import java.util.Map;
  * <p>
  * MKT-CMS-DSN-CR-003 §5.2 / AC-036 / AC-043：发布时固定引用修订并生成展示快照；
  * 引用不存在、未发布或根实体已下线时指出具体条目并拒绝；发布版本内容永久不可变。
+ * MKT-CMS-DSN-CR-006 §19.3 / D-021：卡片条目统一解析为 CARD 快照与统一目标；
+ * 轮播样式（CAROUSEL）引用的卡片必须配置非空目标，保存与发布均校验。
  *
  * @author hwyz_leo
  */
@@ -46,10 +45,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ExplorePageContentService {
 
+    /**
+     * 卡片轮播样式
+     */
+    private static final String STYLE_CAROUSEL = "CAROUSEL";
+
     private final ExplorePageRepository pageRepository;
     private final ExploreArticleRepository articleRepository;
-    private final ExploreTopicRepository topicRepository;
-    private final ExploreBannerRepository bannerRepository;
+    private final ExploreCardRepository cardRepository;
     private final ExploreTargetAppService targetAppService;
 
     /**
@@ -82,9 +85,11 @@ public class ExplorePageContentService {
                     .componentId(componentId)
                     .pageId(targetPageId)
                     .build();
+            boolean carousel = isCarousel(component);
             List<ExplorePageItem> items = new ArrayList<>();
             for (ExplorePageItem item : data.getItems()) {
-                Resolved resolved = resolvePublished(item);
+                Resolved resolved = resolve(item.getItemType(), item.getRefId(), item.getRefRevisionId(),
+                        true, carousel);
                 items.add(item.toBuilder()
                         .id(null)
                         .itemId(ExploreIdGenerator.itemId())
@@ -130,10 +135,11 @@ public class ExplorePageContentService {
     /**
      * 校验并解析单个页面条目（保存草稿时使用）
      *
-     * @param item 页面条目
+     * @param item     页面条目
+     * @param carousel 所属组件是否为轮播样式
      * @return 补全目标与展示快照后的条目
      */
-    public ExplorePageItem resolveDraftItem(ExplorePageItem item) {
+    public ExplorePageItem resolveDraftItem(ExplorePageItem item, boolean carousel) {
         ExploreGuard.validateTimeRange(item.getStartAt(), item.getEndAt());
         ExploreItemType itemType = item.getItemType();
         if (itemType == null) {
@@ -141,7 +147,7 @@ public class ExplorePageContentService {
         }
         ExploreGuard.requireText(item.getRefId(), "页面条目引用标识", 64);
         ExploreGuard.requireText(item.getRefRevisionId(), "页面条目引用修订标识", 64);
-        Resolved resolved = resolve(itemType, item.getRefId(), item.getRefRevisionId(), true);
+        Resolved resolved = resolve(itemType, item.getRefId(), item.getRefRevisionId(), true, carousel);
         return item.toBuilder()
                 .target(resolved.target)
                 .displaySnapshot(resolved.snapshot)
@@ -155,10 +161,11 @@ public class ExplorePageContentService {
      * @param refId          引用业务标识
      * @param refRevisionId  引用修订标识
      * @param requireVisible 是否要求根实体未下线
+     * @param requireDirect  是否要求卡片为直达模式（轮播样式）
      * @return 解析结果
      */
     public Resolved resolve(ExploreItemType itemType, String refId, String refRevisionId,
-                            boolean requireVisible) {
+                            boolean requireVisible, boolean requireDirect) {
         switch (itemType) {
             case ARTICLE -> {
                 ExploreArticleRevision revision = articleRepository.findRevision(refRevisionId)
@@ -186,56 +193,36 @@ public class ExplorePageContentService {
                         .revisionId(revision.getRevisionId())
                         .build(), snapshot);
             }
-            case TOPIC -> {
-                ExploreTopicRevision revision = topicRepository.findRevision(refRevisionId)
+            case CARD -> {
+                ExploreCardRevision revision = cardRepository.findRevision(refRevisionId)
                         .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                                "页面条目专题修订不存在: " + refRevisionId));
-                if (!refId.equals(revision.getTopicId())
+                                "页面条目卡片修订不存在: " + refRevisionId));
+                if (!refId.equals(revision.getCardId())
                         || revision.getStatus() != ExploreRevisionStatus.PUBLISHED) {
                     throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                            "页面条目必须引用已发布专题修订: " + refRevisionId);
+                            "页面条目必须引用已发布卡片修订: " + refRevisionId);
                 }
-                ExploreTopic topic = topicRepository.findByTopicId(refId)
+                ExploreCard card = cardRepository.findByCardId(refId)
                         .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                                "页面条目专题不存在: " + refId));
-                requireVisible(requireVisible, topic.getStatus(), refId);
-                List<ExploreImage> images = topicRepository.findRevisionImages(refRevisionId);
+                                "页面条目卡片不存在: " + refId));
+                requireVisible(requireVisible, card.getStatus(), refId);
+                List<ExploreImage> images = cardRepository.findRevisionImages(refRevisionId);
                 if (images.isEmpty() && revision.getCover() != null) {
                     images = List.of(revision.getCover());
                 }
-                ExploreTarget resolved = targetAppService.normalizeTopicTarget(topic.getTopicId(),
+                ExploreTarget configured = targetAppService.normalizeCardTarget(card.getCardId(),
                         revision.getTarget());
-                ExploreTarget finalTarget = resolved == null
-                        ? targetAppService.topicDetailTarget(topic.getTopicId(), revision.getRevisionId())
-                        : resolved;
-                Map<String, Object> snapshot = ExploreDisplaySnapshot.topic(
-                        topic.getTopicId(), revision.getRevisionId(), revision.getName(),
+                if (requireDirect && configured == null) {
+                    throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                            "轮播样式组件引用的卡片必须配置跳转目标: " + refId);
+                }
+                ExploreTarget finalTarget = configured == null
+                        ? targetAppService.cardDetailTarget(card.getCardId(), revision.getRevisionId())
+                        : configured;
+                Map<String, Object> snapshot = ExploreDisplaySnapshot.card(
+                        card.getCardId(), revision.getRevisionId(), revision.getName(),
                         revision.getSummary(), images, finalTarget);
                 return new Resolved(finalTarget, snapshot);
-            }
-            case BANNER -> {
-                ExploreBannerRevision revision = bannerRepository.findRevision(refRevisionId)
-                        .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                                "页面条目 Banner 修订不存在: " + refRevisionId));
-                if (!refId.equals(revision.getBannerId())
-                        || revision.getStatus() != ExploreRevisionStatus.PUBLISHED) {
-                    throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                            "页面条目必须引用已发布 Banner 修订: " + refRevisionId);
-                }
-                ExploreBanner banner = bannerRepository.findByBannerId(refId)
-                        .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
-                                "页面条目 Banner 不存在: " + refId));
-                requireVisible(requireVisible, banner.getStatus(), refId);
-                ExploreTarget target = revision.getTarget();
-                if (target == null || target.getType() == null) {
-                    throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                            "Banner 修订缺少跳转目标: " + refRevisionId);
-                }
-                targetAppService.validate(target);
-                Map<String, Object> snapshot = ExploreDisplaySnapshot.banner(
-                        banner.getBannerId(), revision.getRevisionId(), revision.getTitle(),
-                        revision.getImage(), target);
-                return new Resolved(target, snapshot);
             }
             default -> throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
                     "不支持的页面条目类型");
@@ -256,8 +243,15 @@ public class ExplorePageContentService {
         return config;
     }
 
-    private Resolved resolvePublished(ExplorePageItem item) {
-        return resolve(item.getItemType(), item.getRefId(), item.getRefRevisionId(), true);
+    /**
+     * 组件是否为轮播卡片样式
+     *
+     * @param component 组件
+     * @return 是否轮播
+     */
+    public boolean isCarousel(ExplorePageComponent component) {
+        return component.getConfig() != null
+                && STYLE_CAROUSEL.equals(String.valueOf(component.getConfig().get("style")));
     }
 
     private void requireVisible(boolean requireVisible, ExploreContentStatus status, String refId) {
