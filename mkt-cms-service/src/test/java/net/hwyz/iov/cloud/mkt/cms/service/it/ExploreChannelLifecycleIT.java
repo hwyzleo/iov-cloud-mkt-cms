@@ -104,6 +104,8 @@ class ExploreChannelLifecycleIT {
 
     @MockBean
     private ImageService imageService;
+    @MockBean
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway communityGateway;
 
     @BeforeEach
     void cleanUp() {

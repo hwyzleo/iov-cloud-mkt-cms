@@ -58,6 +58,12 @@ public class MobileExploreController {
             @RequestParam(value = "pageSize", required = false) Integer pageSize,
             @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
         ExplorePageView page = mobileQueryAppService.currentPage(channelCode, pageSize);
+        if (hasCommunityComponent(page)) {
+            // MKT-CMS-DSN-CR-007 §20.4：社区内容实时变化，含社区组件的页面禁用条件请求，始终 200
+            return ResponseEntity.ok()
+                    .header("Cache-Control", NO_CACHE)
+                    .body(ApiResponse.ok(page.toView()));
+        }
         String etag = "\"" + page.getReleaseId() + "\"";
         if (etag.equals(ifNoneMatch)) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
@@ -69,6 +75,63 @@ public class MobileExploreController {
                 .header("Cache-Control", NO_CACHE)
                 .eTag(page.getReleaseId())
                 .body(ApiResponse.ok(page.toView()));
+    }
+
+    /**
+     * 当前页响应是否包含社区动态组件
+     *
+     * @param page 页面视图
+     * @return 是否包含社区组件
+     */
+    private boolean hasCommunityComponent(ExplorePageView page) {
+        if (page.getComponents() == null) {
+            return false;
+        }
+        return page.getComponents().stream()
+                .anyMatch(component -> component.getType() != null
+                        && component.getType().startsWith("COMMUNITY_"));
+    }
+
+    /**
+     * 社区信息流翻页（MKT-CMS-DSN-CR-007 §20.3）
+     *
+     * @param channelCode 频道编码
+     * @param componentId 首页返回的社区信息流组件标识
+     * @param releaseId   首页返回的发布版本
+     * @param cursor      CMS 游标信封
+     * @param pageSize    页大小
+     * @return 翻页结果
+     */
+    @GetMapping("/community-feed")
+    public ApiResponse<Map<String, Object>> communityFeed(
+            @RequestParam("channelCode") String channelCode,
+            @RequestParam("componentId") String componentId,
+            @RequestParam("releaseId") String releaseId,
+            @RequestParam(value = "cursor", required = false) String cursor,
+            @RequestParam(value = "pageSize", required = false) Integer pageSize) {
+        return ApiResponse.ok(mobileQueryAppService.communityFeed(
+                channelCode, componentId, releaseId, cursor, pageSize));
+    }
+
+    /**
+     * 社区群组翻页（MKT-CMS-DSN-CR-007 §20.3，社区侧 offset 分页）
+     *
+     * @param channelCode 频道编码
+     * @param componentId 首页返回的社区群组组件标识
+     * @param releaseId   首页返回的发布版本
+     * @param page        页码（从 0 开始）
+     * @param size        页大小
+     * @return 翻页结果
+     */
+    @GetMapping("/community-groups")
+    public ApiResponse<Map<String, Object>> communityGroups(
+            @RequestParam("channelCode") String channelCode,
+            @RequestParam("componentId") String componentId,
+            @RequestParam("releaseId") String releaseId,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        return ApiResponse.ok(mobileQueryAppService.communityGroups(
+                channelCode, componentId, releaseId, page, size));
     }
 
     /**

@@ -35,6 +35,21 @@ public class ExploreComponentView {
     private String nextCursor;
 
     /**
+     * 社区动态组件降级标记（MKT-CMS-DSN-CR-007 §20.4）：
+     * 社区服务不可用时为 true，仅首页与预览使用，翻页失败一律 105016
+     */
+    private boolean unavailable;
+
+    /**
+     * 社区群组首页总数（仅 COMMUNITY_GROUP 首页使用）
+     */
+    private Long total;
+
+    private Integer page;
+
+    private Integer size;
+
+    /**
      * 对外 Map（省略空扩展字段，保持契约稳定）
      *
      * @return 有序 Map
@@ -51,6 +66,18 @@ public class ExploreComponentView {
         if (hasMore) {
             view.put("hasMore", true);
             view.put("nextCursor", nextCursor);
+        }
+        if (unavailable) {
+            view.put("unavailable", true);
+        }
+        if (total != null) {
+            view.put("total", total);
+        }
+        if (page != null) {
+            view.put("page", page);
+        }
+        if (size != null) {
+            view.put("size", size);
         }
         return view;
     }

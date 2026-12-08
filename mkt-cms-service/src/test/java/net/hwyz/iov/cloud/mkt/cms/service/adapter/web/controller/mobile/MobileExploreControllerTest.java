@@ -121,6 +121,71 @@ class MobileExploreControllerTest {
                 .andExpect(jsonPath("$.data.sourceType").value("OFFICIAL"));
     }
 
+    @Test
+    @DisplayName("含社区组件的页面不返回 ETag 且忽略 If-None-Match，始终 200")
+    void 社区页面禁用条件请求() throws Exception {
+        ExplorePageView view = ExplorePageView.builder()
+                .channelCode("RECOMMEND")
+                .channelName("推荐")
+                .releaseId("er_01")
+                .components(List.of(ExploreComponentView.builder()
+                        .type("COMMUNITY_FEED")
+                        .componentId("ecp_feed")
+                        .sortNo(40)
+                        .items(List.of())
+                        .unavailable(true)
+                        .build()))
+                .build();
+        when(mobileQueryAppService.currentPage("RECOMMEND", 10)).thenReturn(view);
+
+        mockMvc.perform(get("/api/mobile/explore/v1/pages/current")
+                        .param("channelCode", "RECOMMEND")
+                        .param("pageSize", "10")
+                        .header("If-None-Match", "\"er_01\""))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(jsonPath("$.data.components[0].type").value("COMMUNITY_FEED"))
+                .andExpect(jsonPath("$.data.components[0].unavailable").value(true));
+    }
+
+    @Test
+    @DisplayName("社区信息流与群组翻页端点委派到对应服务方法")
+    void 社区翻页端点契约() throws Exception {
+        when(mobileQueryAppService.communityFeed("RECOMMEND", "ecp_feed", "er_01", "cursor_01", 10))
+                .thenReturn(Map.of("releaseId", "er_01", "componentId", "ecp_feed",
+                        "sort", "latest", "items", List.of(), "hasMore", false));
+        when(mobileQueryAppService.communityGroups("RECOMMEND", "ecp_group", "er_01", 1, 10))
+                .thenReturn(Map.of("releaseId", "er_01", "componentId", "ecp_group",
+                        "items", List.of(), "total", 23, "page", 1, "size", 10, "hasMore", true));
+
+        mockMvc.perform(get("/api/mobile/explore/v1/community-feed")
+                        .param("channelCode", "RECOMMEND")
+                        .param("componentId", "ecp_feed")
+                        .param("releaseId", "er_01")
+                        .param("cursor", "cursor_01")
+                        .param("pageSize", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.componentId").value("ecp_feed"))
+                .andExpect(jsonPath("$.data.sort").value("latest"));
+
+        mockMvc.perform(get("/api/mobile/explore/v1/community-groups")
+                        .param("channelCode", "RECOMMEND")
+                        .param("componentId", "ecp_group")
+                        .param("releaseId", "er_01")
+                        .param("page", "1")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.componentId").value("ecp_group"))
+                .andExpect(jsonPath("$.data.total").value(23));
+
+        mockMvc.perform(get("/api/mobile/explore/v1/community-feed")
+                        .param("channelCode", "RECOMMEND")
+                        .param("releaseId", "er_01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(105009));
+    }
+
     private static final class MappingJackson2MessageConverter extends MappingJackson2HttpMessageConverter {
         private MappingJackson2MessageConverter() {
             super(JsonTestSupport.objectMapper());

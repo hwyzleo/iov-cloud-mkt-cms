@@ -35,10 +35,17 @@ public class ExploreTargetAppService {
 
     /**
      * 校验目标结构与存在性
+     * <p>
+     * MKT-CMS-DSN-CR-007 §20.2：{@code POST} / {@code GROUP} 是只读生成类型，
+     * 仅由服务端在读取社区内容时生成，管理端提交一律 105009。
      *
      * @param target 跳转目标
      */
     public void validate(ExploreTarget target) {
+        if (target.getType() != null && target.getType().readOnlyGenerated()) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "不支持通过管理端提交社区跳转目标: " + target.getType().name());
+        }
         mediaValidator.validateTarget(target);
         switch (target.getType()) {
             case ARTICLE -> validateArticleTarget(target);

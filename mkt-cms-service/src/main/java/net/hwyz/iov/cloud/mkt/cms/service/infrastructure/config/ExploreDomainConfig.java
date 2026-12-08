@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config;
 
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreHtmlPolicy;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreHtmlSanitizer;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCommunityCursorCodec;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCursorCodec;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreMediaValidator;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.sanitize.ExploreJsoupHtmlSanitizer;
@@ -68,6 +69,16 @@ public class ExploreDomainConfig {
     @Bean
     public ExploreCursorCodec exploreCursorCodec() {
         return new ExploreCursorCodec();
+    }
+
+    /**
+     * 社区信息流游标信封编解码器（MKT-CMS-DSN-CR-007 §20.3）
+     *
+     * @return 编解码器
+     */
+    @Bean
+    public ExploreCommunityCursorCodec exploreCommunityCursorCodec() {
+        return new ExploreCommunityCursorCodec();
     }
 
     /**

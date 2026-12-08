@@ -40,6 +40,11 @@ public class ExploreMetadataAppService {
         view.put("componentTypes", names(ExploreComponentType.values()));
         view.put("sourceTypes", names(ExploreSourceType.values()));
         view.put("targetTypes", names(ExploreTargetType.values()));
+        // 管理端可选的目标类型：排除只读生成的 POST / GROUP（MKT-CMS-DSN-CR-007 §20.7）
+        view.put("configurableTargetTypes", java.util.Arrays.stream(ExploreTargetType.values())
+                .filter(type -> !type.readOnlyGenerated())
+                .map(Enum::name)
+                .collect(Collectors.toList()));
         view.put("publishTypes", names(ExplorePublishType.values()));
         view.put("assetHosts", sorted(properties.getAllowedAssetHosts()));
         view.put("h5Origins", sorted(properties.getAllowedH5Origins()));
@@ -59,6 +64,14 @@ public class ExploreMetadataAppService {
         constraints.put("cardColumns", List.of(2, 3, 4));
         constraints.put("feedPageSizeDefault", properties.getFeedPageSizeDefault());
         constraints.put("feedPageSizeMax", properties.getFeedPageSizeMax());
+        // 社区动态组件（MKT-CMS-DSN-CR-007 §20.7）
+        constraints.put("communityFeedSorts", List.of("latest", "hot"));
+        constraints.put("communityGroupTypes", List.of("CAR_FRIEND", "INTEREST"));
+        constraints.put("communityGroupStyles", List.of("ADAPTIVE_GRID", "HORIZONTAL_SCROLL",
+                "IMAGE_TEXT_LIST"));
+        constraints.put("communityGroupColumns", List.of(2, 3, 4));
+        constraints.put("communityFeedPageSizeDefault", properties.getFeedPageSizeDefault());
+        constraints.put("communityFeedPageSizeMax", properties.getFeedPageSizeMax());
         constraints.put("itemTimeRule", "endAt 必须晚于 startAt；endAt 不含");
         view.put("constraints", constraints);
         return view;

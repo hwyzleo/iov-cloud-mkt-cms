@@ -19,6 +19,8 @@
         <!-- Parent BOM 未代管 jsoup 版本，本模块显式锁定（MKT-CMS-DSN-CR-001 §3.1.1） -->
         <jsoup.version>1.19.1</jsoup.version>
         <oss.version>0.0.1-SNAPSHOT</oss.version>
+        <!-- 探索页社区组件只读契约（MKT-CMS-DSN-CR-007 §20.5） -->
+        <comm.version>0.0.1-SNAPSHOT</comm.version>
     </properties>
 
     <dependencies>
@@ -44,6 +46,16 @@
         <dependency>
             <groupId>net.hwyz.iov.cloud.framework</groupId>
             <artifactId>framework-audit-starter</artifactId>
+        </dependency>
+
+        <!--
+          社区只读契约（MKT-CMS-DSN-CR-007）：探索页社区组件实时读取 mkt-comm，
+          契约类型仅允许出现在 infrastructure 适配层，禁止泄出到应用层以上。
+        -->
+        <dependency>
+            <groupId>net.hwyz.iov.cloud.mkt</groupId>
+            <artifactId>mkt-comm-api</artifactId>
+            <version>${comm.version}</version>
         </dependency>
 
         <!-- 对象存储契约（MKT-CMS-DSN-CR-003：探索页素材由 CMS 调用 EDD-OSS 直传） -->

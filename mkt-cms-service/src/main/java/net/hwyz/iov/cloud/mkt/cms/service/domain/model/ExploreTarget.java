@@ -27,7 +27,7 @@ public class ExploreTarget {
     private ExploreTargetType type;
 
     /**
-     * ARTICLE / CARD 目标业务标识
+     * ARTICLE / CARD 目标业务标识；POST / GROUP 时承载 postId / groupId
      */
     private String refId;
 
@@ -72,6 +72,8 @@ public class ExploreTarget {
                 view.put("revisionId", revisionId);
             }
             case H5 -> view.put("url", url);
+            case POST -> view.put("postId", refId);
+            case GROUP -> view.put("groupId", refId);
             case NATIVE -> {
                 view.put("routeCode", routeCode);
                 view.put("params", params == null ? Map.of() : new LinkedHashMap<>(params));

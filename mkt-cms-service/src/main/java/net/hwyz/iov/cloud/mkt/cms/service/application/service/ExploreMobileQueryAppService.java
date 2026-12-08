@@ -22,6 +22,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCursor;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreArticleRepository;
@@ -64,6 +65,7 @@ public class ExploreMobileQueryAppService {
     private final ExploreArticleRepository articleRepository;
     private final ExploreCardRepository cardRepository;
     private final ExplorePageContentService contentService;
+    private final ExploreCommunityComponentService communityComponentService;
     private final ExploreCursorCodec cursorCodec;
     private final ExploreProperties properties;
     private final Clock clock;
@@ -95,7 +97,10 @@ public class ExploreMobileQueryAppService {
         List<ExploreComponentView> components = new ArrayList<>();
         for (ExploreComponentData data : contentService.load(page.getPageId())) {
             ExploreComponentType type = data.getComponent().getComponentType();
-            if (type == ExploreComponentType.ARTICLE_FEED) {
+            if (type.community()) {
+                components.add(communityComponentService.firstScreen(data.getComponent(),
+                        page.getPageId(), size));
+            } else if (type == ExploreComponentType.ARTICLE_FEED) {
                 components.add(buildFeedComponent(data, size, now));
             } else {
                 List<Map<String, Object>> items = visibleItems(data.getItems(), now).stream()
@@ -177,6 +182,82 @@ public class ExploreMobileQueryAppService {
             view.put("nextCursor", nextCursor);
         }
         return view;
+    }
+
+    /**
+     * 社区信息流翻页（MKT-CMS-DSN-CR-007 §20.3）
+     * <p>
+     * 游标信封绑定 {@code releaseId + componentId}；跨组件 105009，版本变化 105017，
+     * 社区不可用 105016（不得以空列表伪造末页）。
+     *
+     * @param channelCode 频道编码
+     * @param componentId 首页返回的社区信息流组件标识
+     * @param releaseId   首页返回的发布版本
+     * @param cursor      CMS 游标信封
+     * @param pageSize    页大小
+     * @return 翻页视图
+     */
+    public Map<String, Object> communityFeed(String channelCode, String componentId, String releaseId,
+                                             String cursor, Integer pageSize) {
+        Instant now = Instant.now(clock);
+        int size = normalizePageSize(pageSize);
+        requireMobileChannel(channelCode);
+        ExplorePage page = requireCurrentPage(channelCode, now);
+        if (!page.getPageId().equals(releaseId)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_RELEASE_CHANGED,
+                    "发布版本已变化，请刷新探索页首页");
+        }
+        ExplorePageComponent component = requireCommunityComponent(page.getPageId(), componentId,
+                ExploreComponentType.COMMUNITY_FEED);
+        return communityComponentService.feedPage(component, releaseId, cursor, size);
+    }
+
+    /**
+     * 社区群组翻页（MKT-CMS-DSN-CR-007 §20.3，社区侧 offset 分页）
+     *
+     * @param channelCode 频道编码
+     * @param componentId 首页返回的社区群组组件标识
+     * @param releaseId   首页返回的发布版本
+     * @param page        页码（从 0 开始）
+     * @param size        页大小
+     * @return 翻页视图
+     */
+    public Map<String, Object> communityGroups(String channelCode, String componentId, String releaseId,
+                                               Integer page, Integer size) {
+        Instant now = Instant.now(clock);
+        int pageSize = normalizePageSize(size);
+        int pageNo = page == null ? 0 : page;
+        if (pageNo < 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "page 不得为负");
+        }
+        requireMobileChannel(channelCode);
+        ExplorePage current = requireCurrentPage(channelCode, now);
+        if (!current.getPageId().equals(releaseId)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_RELEASE_CHANGED,
+                    "发布版本已变化，请刷新探索页首页");
+        }
+        ExplorePageComponent component = requireCommunityComponent(current.getPageId(), componentId,
+                ExploreComponentType.COMMUNITY_GROUP);
+        return communityComponentService.groupPage(component, releaseId, pageNo, pageSize);
+    }
+
+    private ExplorePageComponent requireCommunityComponent(String pageId, String componentId,
+                                                           ExploreComponentType expected) {
+        if (!StringUtils.hasText(componentId)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "缺少社区组件标识");
+        }
+        for (ExploreComponentData data : contentService.load(pageId)) {
+            if (componentId.equals(data.getComponent().getComponentId())) {
+                if (data.getComponent().getComponentType() != expected) {
+                    throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                            "社区组件类型不匹配: " + componentId);
+                }
+                return data.getComponent();
+            }
+        }
+        throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                "社区组件不存在或不属于当前发布版本");
     }
 
     /**

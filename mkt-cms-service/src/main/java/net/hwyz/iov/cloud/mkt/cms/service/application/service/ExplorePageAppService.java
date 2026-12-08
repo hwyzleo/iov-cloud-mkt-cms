@@ -60,6 +60,7 @@ public class ExplorePageAppService {
     private final ExploreChannelRepository channelRepository;
     private final ExploreOperationRepository operationRepository;
     private final ExplorePageContentService contentService;
+    private final ExploreCommunityComponentService communityComponentService;
     private final Clock clock;
 
     /**
@@ -140,7 +141,13 @@ public class ExplorePageAppService {
                 .map(ExploreChannelRevision::getName)
                 .orElse(channel.getName());
         List<ExploreComponentView> components = new ArrayList<>();
+        int communityPageSize = communityComponentService.normalizePageSize(null);
         for (ExploreComponentData data : contentService.load(page.getPageId())) {
+            if (data.getComponent().getComponentType().community()) {
+                components.add(communityComponentService.firstScreen(data.getComponent(),
+                        page.getPageId(), communityPageSize));
+                continue;
+            }
             components.add(ExploreComponentView.builder()
                     .type(data.getComponent().getComponentType().name())
                     .componentId(data.getComponent().getComponentId())
@@ -328,6 +335,10 @@ public class ExplorePageAppService {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
+        if (componentType.community()) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "社区组件不引用内容条目，items 必须为空");
+        }
         if (items.size() > MAX_ITEMS_PER_COMPONENT) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
                     "单个组件条目不得超过 " + MAX_ITEMS_PER_COMPONENT);
@@ -419,13 +430,80 @@ public class ExplorePageAppService {
             config.remove("columns");
             config.remove("intervalSeconds");
         }
+        if (type == ExploreComponentType.COMMUNITY_FEED) {
+            normalizeCommunityFeedConfig(config);
+        }
+        if (type == ExploreComponentType.COMMUNITY_GROUP) {
+            normalizeCommunityGroupConfig(config);
+        }
         return config;
+    }
+
+    /**
+     * 社区信息流受控配置（MKT-CMS-DSN-CR-007 §20.2）：title 可选，sort=latest|hot，缺省 latest
+     *
+     * @param config 配置
+     */
+    private void normalizeCommunityFeedConfig(Map<String, Object> config) {
+        config.remove("style");
+        config.remove("columns");
+        config.remove("intervalSeconds");
+        config.remove("groupType");
+        String sort = config.get("sort") == null ? ExploreCommunityComponentService.SORT_LATEST
+                : String.valueOf(config.get("sort")).trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of(ExploreCommunityComponentService.SORT_LATEST,
+                ExploreCommunityComponentService.SORT_HOT).contains(sort)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "不支持的社区信息流排序: " + config.get("sort"));
+        }
+        config.put("sort", sort);
+    }
+
+    /**
+     * 社区群组受控配置（MKT-CMS-DSN-CR-007 §20.2）：
+     * title 可选，groupType=CAR_FRIEND|INTEREST 可空，style 默认 ADAPTIVE_GRID，columns 仅网格样式生效
+     *
+     * @param config 配置
+     */
+    private void normalizeCommunityGroupConfig(Map<String, Object> config) {
+        config.remove("intervalSeconds");
+        config.remove("sort");
+        Object groupType = config.get("groupType");
+        if (groupType == null || String.valueOf(groupType).trim().isEmpty()) {
+            config.remove("groupType");
+        } else {
+            String normalized = String.valueOf(groupType).trim().toUpperCase(java.util.Locale.ROOT);
+            if (!java.util.Set.of("CAR_FRIEND", "INTEREST").contains(normalized)) {
+                throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                        "不支持的社区群组类型: " + groupType);
+            }
+            config.put("groupType", normalized);
+        }
+        String style = config.get("style") == null ? "ADAPTIVE_GRID"
+                : String.valueOf(config.get("style")).trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST").contains(style)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "不支持的社区群组展示样式: " + config.get("style"));
+        }
+        config.put("style", style);
+        if ("ADAPTIVE_GRID".equals(style)) {
+            int columns = configInt(config.get("columns"), 4, "群组网格列数");
+            if (columns < 2 || columns > 4) {
+                throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                        "群组网格列数仅支持 2/3/4");
+            }
+            config.put("columns", columns);
+        } else {
+            config.remove("columns");
+        }
     }
 
     private ExploreItemType expectedItemType(ExploreComponentType componentType) {
         return switch (componentType) {
             case CARD_GRID -> ExploreItemType.CARD;
             case ARTICLE_FEED -> ExploreItemType.ARTICLE;
+            case COMMUNITY_FEED, COMMUNITY_GROUP -> throw new ExploreException(
+                    ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "社区组件不引用内容条目");
         };
     }
 

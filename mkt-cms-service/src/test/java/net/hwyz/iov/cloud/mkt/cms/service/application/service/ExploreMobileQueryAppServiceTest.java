@@ -14,6 +14,8 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreChannelRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
@@ -41,9 +43,11 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -70,6 +74,8 @@ class ExploreMobileQueryAppServiceTest {
     @Mock
     private ExplorePageContentService contentService;
     @Mock
+    private ExploreCommunityComponentService communityComponentService;
+    @Mock
     private ExploreCursorCodec cursorCodec;
 
     private ExploreMobileQueryAppService mobileQueryAppService;
@@ -77,8 +83,83 @@ class ExploreMobileQueryAppServiceTest {
     @BeforeEach
     void setUp() {
         mobileQueryAppService = new ExploreMobileQueryAppService(channelRepository, pageRepository,
-                articleRepository, cardRepository, contentService, cursorCodec,
-                new ExploreProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
+                articleRepository, cardRepository, contentService, communityComponentService,
+                cursorCodec, new ExploreProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    @DisplayName("首页按社区组件类型装配首屏，社区不可用时保留其余组件")
+    void 首页装配社区组件() {
+        stubCurrentPage();
+        when(contentService.load("er_01")).thenReturn(List.of(
+                component("ecp_card", ExploreComponentType.CARD_GRID),
+                component("ecp_feed", ExploreComponentType.COMMUNITY_FEED),
+                component("ecp_group", ExploreComponentType.COMMUNITY_GROUP)));
+        when(communityComponentService.firstScreen(any(), anyString(), anyInt()))
+                .thenReturn(ExploreComponentView.builder()
+                                .type("COMMUNITY_FEED")
+                                .componentId("ecp_feed")
+                                .unavailable(true)
+                                .items(List.of())
+                                .build(),
+                        ExploreComponentView.builder()
+                                .type("COMMUNITY_GROUP")
+                                .componentId("ecp_group")
+                                .items(List.of())
+                                .build());
+
+        ExplorePageView view = mobileQueryAppService.currentPage("RECOMMEND", null);
+
+        assertEquals(3, view.getComponents().size());
+        assertEquals("CARD_GRID", view.getComponents().get(0).getType());
+        assertEquals("COMMUNITY_FEED", view.getComponents().get(1).getType());
+        assertEquals("COMMUNITY_GROUP", view.getComponents().get(2).getType());
+        assertTrue(view.getComponents().get(1).isUnavailable());
+        assertFalse(view.getComponents().get(2).isUnavailable());
+        verify(communityComponentService, org.mockito.Mockito.times(2))
+                .firstScreen(any(), eq("er_01"), eq(10));
+    }
+
+    @Test
+    @DisplayName("社区信息流翻页按 componentId 定位并委派，发布版本不符返回 105017")
+    void 社区信息流翻页定位() {
+        stubCurrentPage();
+        when(contentService.load("er_01")).thenReturn(List.of(
+                component("ecp_feed", ExploreComponentType.COMMUNITY_FEED),
+                component("ecp_group", ExploreComponentType.COMMUNITY_GROUP)));
+        when(communityComponentService.feedPage(any(), anyString(), any(), anyInt()))
+                .thenReturn(Map.of("componentId", "ecp_feed", "hasMore", false));
+
+        Map<String, Object> result = mobileQueryAppService.communityFeed(
+                "RECOMMEND", "ecp_feed", "er_01", "cursor", 5);
+
+        assertEquals("ecp_feed", result.get("componentId"));
+        verify(communityComponentService).feedPage(any(), eq("er_01"), eq("cursor"), eq(5));
+
+        ExploreException mismatch = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityFeed("RECOMMEND", "ecp_feed", "er_old", null, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_RELEASE_CHANGED, mismatch.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("社区翻页拒绝组件类型不匹配、组件不存在与非法页码")
+    void 社区翻页组件校验() {
+        stubCurrentPage();
+        when(contentService.load("er_01")).thenReturn(List.of(
+                component("ecp_feed", ExploreComponentType.COMMUNITY_FEED),
+                component("ecp_card", ExploreComponentType.CARD_GRID)));
+
+        ExploreException wrongType = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityGroups("RECOMMEND", "ecp_feed", "er_01", 0, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, wrongType.getErrorCode());
+
+        ExploreException missing = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityFeed("RECOMMEND", "ecp_unknown", "er_01", null, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, missing.getErrorCode());
+
+        ExploreException negative = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityGroups("RECOMMEND", "ecp_feed", "er_01", -1, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, negative.getErrorCode());
     }
 
     @Test

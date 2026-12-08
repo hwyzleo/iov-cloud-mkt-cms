@@ -30,7 +30,12 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityFeedPage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityGroup;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityGroupPage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityPost;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
@@ -71,6 +76,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.when;
 
 /**
  * 探索页子域真实 MySQL 集成测试（MKT-CMS-DSN-CR-003 §7 / MKT-CMS-DSN-CR-006 §19.5 / AT-013～AT-032）。
@@ -132,6 +142,8 @@ class ExploreFlowIT {
     private ExploreMobileQueryAppService mobileQueryAppService;
     @MockBean
     private ImageService imageService;
+    @MockBean
+    private ExploreCommunityGateway communityGateway;
 
     @Autowired
     private DataSource dataSource;
@@ -977,6 +989,167 @@ class ExploreFlowIT {
                 .type(ExploreTargetType.ARTICLE)
                 .refId(article.getArticle().getArticleId())
                 .revisionId(article.getRevision().getRevisionId())
+                .build();
+    }
+
+    @Test
+    @DisplayName("AT-034：社区组件零条目、实时首屏、游标翻页、offset 群组与降级")
+    void 社区组件编排与读取() {
+        ExploreCardView card = publishedCard("页面卡片",
+                List.of(publishedArticle("文章1", "<p>正文1</p>")));
+        savePage(0, List.of(
+                cardComponent(card, "ADAPTIVE_GRID", 10),
+                communityFeedComponent("hot", 20),
+                communityGroupComponent("CAR_FRIEND", 30)));
+
+        assertEquals(0, jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM cms_explore_page_item i"
+                                + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
+                                + " WHERE c.component_type IN ('COMMUNITY_FEED','COMMUNITY_GROUP')",
+                        Integer.class),
+                "社区组件必须零条目（INV-027）");
+
+        when(communityGateway.fetchFeed(eq("hot"), isNull(), anyInt()))
+                .thenReturn(feedPage(3, "inner-1", true));
+        when(communityGateway.fetchGroups(eq("CAR_FRIEND"), eq(0), anyInt()))
+                .thenReturn(groupPage(10, 23, 0));
+
+        publishPage("req-community-1", null, "IMMEDIATE", null, null);
+        ExplorePageView page = mobileQueryAppService.currentPage(CHANNEL, 10);
+        assertEquals(3, page.getComponents().size(), "社区组件与卡片组件可同页混排");
+
+        ExploreComponentView communityFeed = page.getComponents().stream()
+                .filter(component -> "COMMUNITY_FEED".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals("hot", communityFeed.getConfig().get("sort"));
+        assertFalse(communityFeed.isUnavailable());
+        assertEquals(3, communityFeed.getItems().size());
+        assertNotNull(communityFeed.getNextCursor());
+        Map<String, Object> post = communityFeed.getItems().get(0);
+        assertEquals("POST", post.get("itemType"));
+        assertEquals("POST", ((Map<?, ?>) post.get("target")).get("type"));
+        assertEquals(2, post.get("imageCount"));
+        assertEquals("作者0", post.get("authorName"));
+
+        ExploreComponentView communityGroup = page.getComponents().stream()
+                .filter(component -> "COMMUNITY_GROUP".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals(23L, communityGroup.getTotal());
+        assertTrue(communityGroup.isHasMore());
+        assertEquals("GROUP", ((Map<?, ?>) communityGroup.getItems().get(0).get("target")).get("type"));
+
+        when(communityGateway.fetchFeed(eq("hot"), eq("inner-1"), anyInt()))
+                .thenReturn(feedPage(2, "inner-2", false));
+        Map<String, Object> nextPage = mobileQueryAppService.communityFeed(CHANNEL,
+                communityFeed.getComponentId(), page.getReleaseId(),
+                communityFeed.getNextCursor(), 10);
+        assertEquals(Boolean.FALSE, nextPage.get("hasMore"));
+        assertEquals(2, ((List<?>) nextPage.get("items")).size());
+
+        ExploreException wrongType = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityFeed(CHANNEL,
+                        communityGroup.getComponentId(), page.getReleaseId(), null, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, wrongType.getErrorCode());
+
+        ExploreException releaseChanged = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityFeed(CHANNEL,
+                        communityFeed.getComponentId(), "er_old", null, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_RELEASE_CHANGED, releaseChanged.getErrorCode());
+
+        when(communityGateway.fetchGroups(eq("CAR_FRIEND"), eq(1), anyInt()))
+                .thenReturn(groupPage(10, 23, 1));
+        Map<String, Object> groups = mobileQueryAppService.communityGroups(CHANNEL,
+                communityGroup.getComponentId(), page.getReleaseId(), 1, 10);
+        assertEquals(23L, groups.get("total"));
+        assertEquals(1, groups.get("page"));
+
+        when(communityGateway.fetchFeed(eq("hot"), any(), anyInt()))
+                .thenThrow(new ExploreException(ExploreErrorCode.EXPLORE_TEMPORARILY_UNAVAILABLE, "down"));
+        when(communityGateway.fetchGroups(eq("CAR_FRIEND"), anyInt(), anyInt()))
+                .thenThrow(new ExploreException(ExploreErrorCode.EXPLORE_TEMPORARILY_UNAVAILABLE, "down"));
+
+        ExplorePageView degraded = mobileQueryAppService.currentPage(CHANNEL, 10);
+        ExploreComponentView degradedFeed = degraded.getComponents().stream()
+                .filter(component -> "COMMUNITY_FEED".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertTrue(degradedFeed.isUnavailable(), "社区不可用时组件级降级");
+        assertEquals(List.of(), degradedFeed.getItems());
+        ExploreComponentView cardInDegraded = degraded.getComponents().stream()
+                .filter(component -> "CARD_GRID".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertFalse(cardInDegraded.getItems().isEmpty(), "社区降级不得影响其余组件");
+
+        ExploreException pageFailure = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.communityFeed(CHANNEL,
+                        communityFeed.getComponentId(), page.getReleaseId(), null, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_TEMPORARILY_UNAVAILABLE, pageFailure.getErrorCode(),
+                "翻页失败必须 105016，不得伪造末页");
+    }
+
+    private ExplorePageSaveCmd.Component communityFeedComponent(String sort, int sortNo) {
+        Map<String, Object> config = new java.util.LinkedHashMap<>();
+        config.put("sort", sort);
+        config.put("title", "社区热帖");
+        return ExplorePageSaveCmd.Component.builder()
+                .type(ExploreComponentType.COMMUNITY_FEED.name())
+                .sortNo(sortNo)
+                .config(config)
+                .items(List.of())
+                .build();
+    }
+
+    private ExplorePageSaveCmd.Component communityGroupComponent(String groupType, int sortNo) {
+        Map<String, Object> config = new java.util.LinkedHashMap<>();
+        config.put("groupType", groupType);
+        config.put("columns", 3);
+        return ExplorePageSaveCmd.Component.builder()
+                .type(ExploreComponentType.COMMUNITY_GROUP.name())
+                .sortNo(sortNo)
+                .config(config)
+                .items(List.of())
+                .build();
+    }
+
+    private ExploreCommunityFeedPage feedPage(int count, String nextCursor, boolean hasMore) {
+        List<ExploreCommunityPost> posts = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            posts.add(ExploreCommunityPost.builder()
+                    .postId("p_" + index)
+                    .userId("u_01")
+                    .authorName("作者" + index)
+                    .authorAvatarUrl("https://assets.example/u.png")
+                    .content("正文")
+                    .images(List.of(
+                            ExploreImage.builder().url("https://assets.example/1.png").build(),
+                            ExploreImage.builder().url("https://assets.example/2.png").build()))
+                    .topics(List.of("车友"))
+                    .groupId("")
+                    .createdAt(Instant.parse("2026-12-08T01:00:00Z"))
+                    .build());
+        }
+        return ExploreCommunityFeedPage.builder()
+                .items(posts)
+                .nextCursor(nextCursor)
+                .hasMore(hasMore)
+                .build();
+    }
+
+    private ExploreCommunityGroupPage groupPage(int count, long total, int page) {
+        List<ExploreCommunityGroup> groups = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            groups.add(ExploreCommunityGroup.builder()
+                    .groupId("g_" + index)
+                    .name("群组" + index)
+                    .groupType("CAR_FRIEND")
+                    .avatar("https://assets.example/g.png")
+                    .memberCount(10)
+                    .build());
+        }
+        return ExploreCommunityGroupPage.builder()
+                .items(groups)
+                .total(total)
+                .page(page)
+                .size(10)
                 .build();
     }
 
