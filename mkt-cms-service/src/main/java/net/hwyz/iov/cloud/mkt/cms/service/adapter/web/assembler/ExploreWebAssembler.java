@@ -202,7 +202,8 @@ public final class ExploreWebAssembler {
         }
         ExploreTargetType type = ExploreTargetType.parse(request.getType());
         String refId = type == ExploreTargetType.ARTICLE ? request.getArticleId()
-                : type == ExploreTargetType.CARD ? request.getCardId() : null;
+                : type == ExploreTargetType.CARD ? request.getCardId()
+                : type == ExploreTargetType.ACTIVITY ? request.getActivityId() : null;
         return ExploreTarget.builder()
                 .type(type)
                 .refId(refId)

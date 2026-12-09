@@ -24,6 +24,11 @@ spring:
           communityFeedService:
             connect-timeout: ${CMS_EXPLORE_COMMUNITY_CONNECT_TIMEOUT:500}
             read-timeout: ${CMS_EXPLORE_COMMUNITY_READ_TIMEOUT:1000}
+          # 活动互动计数客户端（MKT-CMS-DSN-CR-008）：位于活动列表/详情读取链路，
+          # 超时/异常由 CommActivityInteractionGatewayImpl 归一为「计数不可用」（null + interactionsUnavailable）。
+          interactionService:
+            connect-timeout: ${CMS_ACTIVITY_INTERACTION_CONNECT_TIMEOUT:300}
+            read-timeout: ${CMS_ACTIVITY_INTERACTION_READ_TIMEOUT:500}
 
 mybatis-plus:
   mapper-locations: classpath*:mappers/*.xml

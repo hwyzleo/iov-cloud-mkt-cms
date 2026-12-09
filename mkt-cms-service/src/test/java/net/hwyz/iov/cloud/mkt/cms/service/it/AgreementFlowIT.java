@@ -121,6 +121,10 @@ class AgreementFlowIT {
     @MockBean
     private ImageService imageService;
     @MockBean
+    private net.hwyz.iov.cloud.mkt.comm.api.service.CommunityFeedService communityFeedService;
+    @MockBean
+    private net.hwyz.iov.cloud.mkt.comm.api.service.InteractionService interactionService;
+    @MockBean
     private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway communityGateway;
 
     @Autowired

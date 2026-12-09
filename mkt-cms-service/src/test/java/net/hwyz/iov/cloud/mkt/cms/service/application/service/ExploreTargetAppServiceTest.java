@@ -37,12 +37,15 @@ class ExploreTargetAppServiceTest {
     private ExploreArticleRepository articleRepository;
     @Mock
     private ExploreCardRepository cardRepository;
+    @Mock
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ActivityRepository activityRepository;
 
     private ExploreTargetAppService service;
 
     @BeforeEach
     void setUp() {
-        service = new ExploreTargetAppService(mediaValidator, articleRepository, cardRepository);
+        service = new ExploreTargetAppService(mediaValidator, articleRepository, cardRepository,
+                activityRepository);
     }
 
     @Test

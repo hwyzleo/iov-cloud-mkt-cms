@@ -1,0 +1,18 @@
+package net.hwyz.iov.cloud.mkt.cms.service.domain.repository;
+
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ActivityOperation;
+
+/**
+ * 活动操作留痕仓储。
+ *
+ * @author hwyz_leo
+ */
+public interface ActivityOperationRepository {
+
+    /**
+     * 写入操作留痕（成功操作与业务同事务）
+     *
+     * @param operation 操作记录
+     */
+    void insert(ActivityOperation operation);
+}

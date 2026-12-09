@@ -76,6 +76,9 @@ class ExploreCardAppServiceTest {
     @Mock
     private ExploreOperationRepository operationRepository;
 
+    @Mock
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ActivityRepository activityRepository;
+
     private ExploreCardAppService cardAppService;
 
     @BeforeEach
@@ -84,7 +87,7 @@ class ExploreCardAppServiceTest {
                 Set.of("assets.example"), Set.of("https://h5.example"),
                 Set.of("articleDetail"), Set.of("id"));
         ExploreTargetAppService targetAppService = new ExploreTargetAppService(mediaValidator,
-                articleRepository, cardRepository);
+                articleRepository, cardRepository, activityRepository);
         cardAppService = new ExploreCardAppService(cardRepository, articleRepository,
                 operationRepository, mediaValidator, targetAppService, Clock.fixed(NOW, ZoneOffset.UTC));
         stubWritableCard();

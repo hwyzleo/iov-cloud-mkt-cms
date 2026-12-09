@@ -71,6 +71,7 @@ public class ExploreTarget {
                 view.put("cardId", refId);
                 view.put("revisionId", revisionId);
             }
+            case ACTIVITY -> view.put("activityId", refId);
             case H5 -> view.put("url", url);
             case POST -> view.put("postId", refId);
             case GROUP -> view.put("groupId", refId);

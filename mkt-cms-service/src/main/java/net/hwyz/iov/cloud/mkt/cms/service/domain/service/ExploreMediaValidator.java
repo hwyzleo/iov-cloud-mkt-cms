@@ -173,6 +173,12 @@ public class ExploreMediaValidator {
                 }
             }
             case H5 -> validateH5Url(target.getUrl());
+            case ACTIVITY -> {
+                if (!StringUtils.hasText(target.getRefId())) {
+                    throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                            "ACTIVITY 目标必须包含活动标识");
+                }
+            }
             case NATIVE -> validateNative(target.getRouteCode(), target.getParams());
             default -> throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "不支持的跳转目标");
         }

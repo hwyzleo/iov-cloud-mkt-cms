@@ -27,6 +27,11 @@ public enum ExploreTargetType {
     CARD,
 
     /**
+     * 活动详情（可配置目标；MKT-CMS-DSN-CR-008，refId 承载 activityId）
+     */
+    ACTIVITY,
+
+    /**
      * 白名单 H5 页面
      */
     H5,

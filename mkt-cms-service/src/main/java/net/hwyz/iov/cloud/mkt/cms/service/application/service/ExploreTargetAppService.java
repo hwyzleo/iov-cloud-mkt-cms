@@ -11,6 +11,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ActivityRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreArticleRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ExploreCardRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreMediaValidator;
@@ -32,6 +33,7 @@ public class ExploreTargetAppService {
     private final ExploreMediaValidator mediaValidator;
     private final ExploreArticleRepository articleRepository;
     private final ExploreCardRepository cardRepository;
+    private final ActivityRepository activityRepository;
 
     /**
      * 校验目标结构与存在性
@@ -50,6 +52,7 @@ public class ExploreTargetAppService {
         switch (target.getType()) {
             case ARTICLE -> validateArticleTarget(target);
             case CARD -> validateCardTarget(target, null);
+            case ACTIVITY -> validateActivityTarget(target);
             case H5, NATIVE -> {
                 // 白名单已在结构校验中完成
             }
@@ -138,6 +141,18 @@ public class ExploreTargetAppService {
                 && nested.getType() == ExploreTargetType.CARD
                 && currentCardId.equals(nested.getRefId())) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "卡片目标形成循环引用");
+        }
+    }
+
+    private void validateActivityTarget(ExploreTarget target) {
+        net.hwyz.iov.cloud.mkt.cms.service.domain.model.Activity activity = activityRepository
+                .find(target.getRefId())
+                .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
+                        "活动目标不存在: " + target.getRefId()));
+        if (activity.getStatus() != ExploreContentStatus.PUBLISHED
+                || activity.getCurrentRevisionId() == null) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "活动目标必须已发布且未下线: " + target.getRefId());
         }
     }
 

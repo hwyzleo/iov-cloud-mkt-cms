@@ -85,4 +85,25 @@ public final class ExploreIdGenerator {
     public static String channelRevisionId() {
         return "ecr_" + IdUtil.nanoId(RANDOM_LENGTH);
     }
+
+    /**
+     * 活动根实体标识（act_）
+     */
+    public static String activityId() {
+        return "act_" + IdUtil.nanoId(RANDOM_LENGTH);
+    }
+
+    /**
+     * 活动修订标识（actr_）
+     */
+    public static String activityRevisionId() {
+        return "actr_" + IdUtil.nanoId(RANDOM_LENGTH);
+    }
+
+    /**
+     * 活动操作留痕标识（aop_）
+     */
+    public static String activityOperationId() {
+        return "aop_" + IdUtil.nanoId(RANDOM_LENGTH);
+    }
 }

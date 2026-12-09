@@ -51,6 +51,9 @@ class ExplorePageContentServiceTest {
     @Mock
     private ExploreCardRepository cardRepository;
 
+    @Mock
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ActivityRepository activityRepository;
+
     private ExplorePageContentService contentService;
 
     @BeforeEach
@@ -59,7 +62,7 @@ class ExplorePageContentServiceTest {
                 Set.of("assets.example"), Set.of("https://h5.example"),
                 Set.of("articleDetail"), Set.of("id"));
         ExploreTargetAppService targetAppService = new ExploreTargetAppService(mediaValidator,
-                articleRepository, cardRepository);
+                articleRepository, cardRepository, activityRepository);
         contentService = new ExplorePageContentService(pageRepository, articleRepository,
                 cardRepository, targetAppService);
     }

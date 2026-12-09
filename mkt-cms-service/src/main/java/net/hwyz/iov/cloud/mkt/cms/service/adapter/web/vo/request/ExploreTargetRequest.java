@@ -14,7 +14,7 @@ import java.util.Map;
 public class ExploreTargetRequest {
 
     /**
-     * ARTICLE / CARD / H5 / NATIVE
+     * ARTICLE / CARD / ACTIVITY / H5 / NATIVE
      */
     @NotBlank(message = "跳转类型不能为空")
     private String type;
@@ -28,6 +28,11 @@ public class ExploreTargetRequest {
      * CARD 目标卡片标识
      */
     private String cardId;
+
+    /**
+     * ACTIVITY 目标活动标识（MKT-CMS-DSN-CR-008）
+     */
+    private String activityId;
 
     /**
      * ARTICLE / CARD 目标修订标识

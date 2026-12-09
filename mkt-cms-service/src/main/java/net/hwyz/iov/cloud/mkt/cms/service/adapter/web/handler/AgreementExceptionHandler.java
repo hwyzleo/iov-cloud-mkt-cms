@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import net.hwyz.iov.cloud.framework.common.exception.ErrorCode;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ActivityErrorCode;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ActivityException;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AgreementErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AgreementException;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
@@ -53,6 +55,23 @@ public class AgreementExceptionHandler {
         ErrorCode errorCode = exception.getErrorCode();
         log.warn("探索页子域业务异常: code={}, message={}", errorCode.getCode(), exception.getMessage());
         return ResponseEntity.status(statusOfExplore(errorCode))
+                .body(ApiResponse.fail(errorCode, exception.getMessage()));
+    }
+
+    /**
+     * 活动子域业务异常
+     *
+     * @param exception 业务异常
+     * @param response  HTTP 响应（写入 no-store，避免错误被缓存）
+     * @return 统一错误包装
+     */
+    @ExceptionHandler(ActivityException.class)
+    public ResponseEntity<ApiResponse<Void>> handleActivityException(ActivityException exception,
+                                                                    HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        ErrorCode errorCode = exception.getErrorCode();
+        log.warn("活动子域业务异常: code={}, message={}", errorCode.getCode(), exception.getMessage());
+        return ResponseEntity.status(statusOfActivity(errorCode))
                 .body(ApiResponse.fail(errorCode, exception.getMessage()));
     }
 
@@ -124,11 +143,37 @@ public class AgreementExceptionHandler {
 
     private ResponseEntity<ApiResponse<Void>> badRequest(String detail) {
         log.warn("CMS 请求参数错误: {}", detail);
-        ErrorCode errorCode = isExploreRequest()
+        ErrorCode errorCode = isActivityRequest()
+                ? ActivityErrorCode.ACTIVITY_INVALID_ARGUMENT
+                : (isExploreRequest()
                 ? ExploreErrorCode.EXPLORE_INVALID_ARGUMENT
-                : AgreementErrorCode.AGREEMENT_INVALID_ARGUMENT;
+                : AgreementErrorCode.AGREEMENT_INVALID_ARGUMENT);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.fail(errorCode, detail));
+    }
+
+    private boolean isActivityRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            String uri = attributes.getRequest().getRequestURI();
+            return uri != null && (uri.startsWith("/api/mpt/activity")
+                    || uri.startsWith("/api/mobile/activity")
+                    || uri.startsWith("/api/service/content/v1/activity-interaction-targets"));
+        }
+        return false;
+    }
+
+    private HttpStatus statusOfActivity(ErrorCode errorCode) {
+        String code = errorCode.getCode();
+        if (ActivityErrorCode.ACTIVITY_NOT_FOUND.getCode().equals(code)) {
+            return HttpStatus.NOT_FOUND;
+        }
+        if (ActivityErrorCode.ACTIVITY_VERSION_CONFLICT.getCode().equals(code)
+                || ActivityErrorCode.ACTIVITY_PUBLISH_CONFLICT.getCode().equals(code)
+                || ActivityErrorCode.ACTIVITY_IDEMPOTENCY_CONFLICT.getCode().equals(code)
+                || ActivityErrorCode.ACTIVITY_STATE_CONFLICT.getCode().equals(code)) {
+            return HttpStatus.CONFLICT;
+        }
+        return HttpStatus.BAD_REQUEST;
     }
 
     private boolean isExploreRequest() {

@@ -39,7 +39,7 @@ class ExploreMetadataAppServiceTest {
         assertTrue(targetTypes.contains("GROUP"));
 
         List<String> configurable = (List<String>) metadata.get("configurableTargetTypes");
-        assertEquals(List.of("ARTICLE", "CARD", "H5", "NATIVE"), configurable);
+        assertEquals(List.of("ARTICLE", "CARD", "ACTIVITY", "H5", "NATIVE"), configurable);
         assertFalse(configurable.contains("POST"));
         assertFalse(configurable.contains("GROUP"));
 
