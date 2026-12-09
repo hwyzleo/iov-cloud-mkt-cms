@@ -118,6 +118,7 @@ class ActivityAppServiceTest {
 
         assertEquals("actr_01", view.getDraft().getRevisionId());
         assertNull(view.getPublished());
+        assertEquals("UNPUBLISHED", view.getPublishState());
         assertTrue(view.isHasUnpublishedChanges());
         assertEquals(2, view.getDraft().getImages().size());
         assertEquals("https://assets.example/a.png", view.getDraft().cover().getUrl());
@@ -221,6 +222,28 @@ class ActivityAppServiceTest {
                 ExploreRevisionStatus.PUBLISHED, NOW, NOW.plusSeconds(3600))));
         ActivityView view = service.offline(ACTIVITY_ID, 3, OPERATOR);
         assertEquals(ExploreContentStatus.OFFLINE, view.getStatus());
+        assertEquals("OFFLINE", view.getPublishState());
+    }
+
+    @Test
+    @DisplayName("AT-037：发布状态以当前发布指针为准（未发布/已发布/已下线）")
+    void publishStateDerivation() {
+        ActivityRevision published = revision(ExploreRevisionStatus.PUBLISHED, NOW, NOW.plusSeconds(3600));
+        when(activityRepository.findRevisions(any())).thenReturn(Map.of("actr_02", published));
+
+        when(activityRepository.find(ACTIVITY_ID)).thenReturn(Optional.of(Activity.builder()
+                .activityId(ACTIVITY_ID).lockVersion(0).draftRevisionId("actr_01").build()));
+        assertEquals("UNPUBLISHED", service.view(ACTIVITY_ID).getPublishState());
+
+        when(activityRepository.find(ACTIVITY_ID)).thenReturn(Optional.of(Activity.builder()
+                .activityId(ACTIVITY_ID).status(ExploreContentStatus.PUBLISHED)
+                .currentRevisionId("actr_02").lockVersion(2).build()));
+        assertEquals("PUBLISHED", service.view(ACTIVITY_ID).getPublishState());
+
+        when(activityRepository.find(ACTIVITY_ID)).thenReturn(Optional.of(Activity.builder()
+                .activityId(ACTIVITY_ID).status(ExploreContentStatus.OFFLINE)
+                .currentRevisionId("actr_02").lockVersion(3).build()));
+        assertEquals("OFFLINE", service.view(ACTIVITY_ID).getPublishState());
     }
 
     @Test

@@ -138,11 +138,15 @@ class ActivityFlowIT {
         assertEquals(1, countIndex("cms_activity_revision", "uk_activity_revision_request_id"));
         assertEquals(1, countIndex("cms_activity_image", "uk_activity_image_sort"));
         assertEquals(1, countColumn("cms_activity_revision", "summary"));
+        assertEquals("YES", jdbcTemplate.queryForObject(
+                "SELECT is_nullable FROM information_schema.columns WHERE table_schema = DATABASE()"
+                        + " AND table_name = 'cms_activity' AND column_name = 'status'", String.class));
 
         ActivityView view = activityAppService.create(cmd("上海", Instant.now().plusSeconds(3600),
                 Instant.now().plusSeconds(7200), 2, "12/20 上海站"));
         assertNotNull(view.getDraft());
         assertNull(view.getPublished());
+        assertEquals("UNPUBLISHED", view.getPublishState());
         assertEquals("上海", view.getDraft().getRegionText());
         assertEquals("12/20 上海站", view.getDraft().getSummary());
         assertEquals(2, view.getDraft().getImages().size());
@@ -172,6 +176,7 @@ class ActivityFlowIT {
                 .operator(OPERATOR)
                 .build());
         assertEquals(ExploreContentStatus.PUBLISHED, published.getStatus());
+        assertEquals("PUBLISHED", published.getPublishState());
         assertNotNull(published.getPublished());
         assertNull(published.getDraft());
         assertEquals(1, count("SELECT COUNT(*) FROM cms_activity_operation"
@@ -236,6 +241,8 @@ class ActivityFlowIT {
 
         activityAppService.offline(ongoing.getActivityId(),
                 activityAppService.view(ongoing.getActivityId()).getLockVersion(), OPERATOR);
+        assertEquals("OFFLINE",
+                activityAppService.view(ongoing.getActivityId()).getPublishState());
         ActivityException offline = assertThrows(ActivityException.class,
                 () -> activityAppService.mobileDetail(ongoing.getActivityId()));
         assertEquals(ActivityErrorCode.ACTIVITY_NOT_FOUND.getCode(), offline.getErrorCode().getCode());

@@ -135,6 +135,7 @@ public final class ActivityWebAssembler {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("activityId", data.getActivityId());
         view.put("status", data.getStatus() == null ? null : data.getStatus().name());
+        view.put("publishState", data.getPublishState());
         view.put("phase", data.getPhase() == null ? null : data.getPhase().name());
         view.put("draft", revisionView(data.getDraft(), includeBody));
         view.put("published", revisionView(data.getPublished(), includeBody));

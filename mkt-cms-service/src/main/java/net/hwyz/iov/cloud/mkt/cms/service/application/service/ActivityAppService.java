@@ -428,6 +428,7 @@ public class ActivityAppService {
             views.add(ActivityView.builder()
                     .activityId(root.getActivityId())
                     .status(root.getStatus())
+                    .publishState(publishState(root, published))
                     .draft(draft)
                     .published(published)
                     .hasUnpublishedChanges(draft != null)
@@ -439,6 +440,20 @@ public class ActivityAppService {
                     .build());
         }
         return views;
+    }
+
+    /**
+     * 发布状态：以当前发布指针是否存在为主，根状态只区分已发布/已下线
+     *
+     * @param root      活动根实体
+     * @param published 当前发布修订（可空）
+     * @return UNPUBLISHED / PUBLISHED / OFFLINE
+     */
+    private String publishState(Activity root, ActivityRevision published) {
+        if (published == null) {
+            return "UNPUBLISHED";
+        }
+        return root.getStatus() == ExploreContentStatus.OFFLINE ? "OFFLINE" : "PUBLISHED";
     }
 
     private Map<String, ActivityRevision> withImages(Map<String, ActivityRevision> revisions,

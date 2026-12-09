@@ -27,6 +27,13 @@ public class ActivityView {
 
     private final boolean hasUnpublishedChanges;
 
+    /**
+     * 发布状态：UNPUBLISHED（从未发布）/ PUBLISHED（已发布）/ OFFLINE（已下线）。
+     * <p>
+     * 不得仅用根状态判断：根状态为 NULL 时表示从未发布（V1.1.9 起）。
+     */
+    private final String publishState;
+
     private final int lockVersion;
 
     private final ActivityPhase phase;
