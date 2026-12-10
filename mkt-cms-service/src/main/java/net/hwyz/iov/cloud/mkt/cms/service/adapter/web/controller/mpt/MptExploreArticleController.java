@@ -13,6 +13,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreArticleR
 import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.vo.request.ExploreContentPublishRequest;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreArticleAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleSearchCriteria;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -129,5 +130,20 @@ public class MptExploreArticleController extends BaseController {
     public ApiResponse<Map<String, Object>> offline(@PathVariable("articleId") String articleId) {
         return ApiResponse.ok(ExploreWebAssembler.toArticleView(articleAppService.offline(
                 ExploreWebAssembler.toContentPublishCmd(articleId, null, OperatorResolver.currentOperator()))));
+    }
+
+    /**
+     * 删除未被页面或卡片引用的文章（被引用时只能下线保留历史）
+     *
+     * @param articleId   文章标识
+     * @param lockVersion 期望乐观锁版本
+     * @return 空响应
+     */
+    @RequiresPermissions("mkt:cms:explore:edit")
+    @DeleteMapping("/{articleId}")
+    public ApiResponse<Void> delete(@PathVariable("articleId") String articleId,
+                                    @RequestParam("lockVersion") Integer lockVersion) {
+        articleAppService.delete(articleId, lockVersion, OperatorResolver.currentOperator());
+        return ApiResponse.ok(null);
     }
 }

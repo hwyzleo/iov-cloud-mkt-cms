@@ -27,7 +27,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExplorePageAppServ
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExplorePublishAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreScheduleTxService;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreComponentType;
-import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreItemType;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreContentStatus;import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreItemType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExplorePageStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
@@ -850,6 +850,77 @@ class ExploreFlowIT {
                         .operator(OPERATOR)
                         .build()));
         assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, tooMany.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("AT-043：文章下线后可恢复上线，未被引用的已下线文章可删除，被引用文章只可下线")
+    void 文章恢复上线与删除门禁() {
+        ExploreArticleView created = articleAppService.create(ExploreArticleCmd.builder()
+                .sourceType("OFFICIAL")
+                .title("可恢复上线文章")
+                .summary("摘要")
+                .body("<p>正文</p>")
+                .operator(OPERATOR)
+                .build());
+        ExploreArticleView published = articleAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getArticle().getArticleId()).operator(OPERATOR).build());
+        assertEquals(ExploreArticleView.PUBLISH_STATE_PUBLISHED, published.getPublishState());
+
+        ExploreArticleView offline = articleAppService.offline(ExploreContentPublishCmd.builder()
+                .objectId(created.getArticle().getArticleId()).operator(OPERATOR).build());
+        assertEquals(ExploreContentStatus.OFFLINE, offline.getArticle().getStatus());
+        assertEquals(ExploreArticleView.PUBLISH_STATE_OFFLINE, offline.getPublishState());
+
+        // 恢复上线：携带当前发布修订，不新建修订、不改写历史
+        ExploreArticleView restored = articleAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(created.getArticle().getArticleId())
+                .revisionId(published.getRevision().getRevisionId())
+                .operator(OPERATOR)
+                .build());
+        assertEquals(ExploreContentStatus.PUBLISHED, restored.getArticle().getStatus());
+        assertEquals(published.getRevision().getRevisionId(), restored.getArticle().getCurrentRevisionId());
+        assertEquals(published.getRevision().getRevisionNo(), restored.getRevision().getRevisionNo());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article_revision WHERE article_id = ?",
+                Integer.class, created.getArticle().getArticleId()));
+        assertEquals("PUBLISH", jdbcTemplate.queryForObject(
+                "SELECT action FROM cms_explore_operation WHERE object_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, created.getArticle().getArticleId()));
+
+        // 未被引用的已下线文章可物理删除（图片、修订、根实体一并清理）
+        ExploreArticleView offlineAgain = articleAppService.offline(ExploreContentPublishCmd.builder()
+                .objectId(created.getArticle().getArticleId()).operator(OPERATOR).build());
+        assertTrue(offlineAgain.isDeletable(), "未被引用的文章可删除");
+        articleAppService.delete(created.getArticle().getArticleId(),
+                offlineAgain.getArticle().getLockVersion(), OPERATOR);
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article WHERE article_id = ?",
+                Integer.class, created.getArticle().getArticleId()));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article_revision WHERE article_id = ?",
+                Integer.class, created.getArticle().getArticleId()));
+        assertEquals("DELETE_CONTENT", jdbcTemplate.queryForObject(
+                "SELECT action FROM cms_explore_operation WHERE object_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, created.getArticle().getArticleId()));
+
+        // 被卡片条目引用的文章不可删除，只能下线保留历史
+        ExploreArticleView referenced = publishedArticle("被卡片引用文章", "<p>引用正文</p>");
+        cardAppService.create(ExploreCardCmd.builder()
+                .name("引用卡片")
+                .images(List.of(testImage("https://assets.example/ref.png", "image/png")))
+                .articleRevisionIds(List.of(referenced.getRevision().getRevisionId()))
+                .operator(OPERATOR)
+                .build());
+        ExploreArticleView referencedOffline = articleAppService.offline(ExploreContentPublishCmd.builder()
+                .objectId(referenced.getArticle().getArticleId()).operator(OPERATOR).build());
+        assertFalse(referencedOffline.isDeletable(), "被卡片引用的文章不可删除");
+        ExploreException refused = assertThrows(ExploreException.class,
+                () -> articleAppService.delete(referenced.getArticle().getArticleId(),
+                        referencedOffline.getArticle().getLockVersion(), OPERATOR));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, refused.getErrorCode());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article WHERE article_id = ?",
+                Integer.class, referenced.getArticle().getArticleId()));
     }
 
     @Test

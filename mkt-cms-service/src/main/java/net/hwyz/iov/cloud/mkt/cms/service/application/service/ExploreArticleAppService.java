@@ -37,6 +37,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 探索页文章应用服务（官方富文本与 UGC 引用、不可变修订发布/下线）。
@@ -61,15 +63,12 @@ public class ExploreArticleAppService {
      * @return 文章管理视图列表
      */
     public List<ExploreArticleView> search(ExploreArticleSearchCriteria criteria) {
-        return ExplorePageList.map(articleRepository.search(criteria), article -> {
-            ExploreArticleRevision revision = articleRepository
-                    .findLatestDraft(article.getArticleId())
-                    .or(() -> article.getCurrentRevisionId() == null
-                            ? articleRepository.findLatestRevision(article.getArticleId())
-                            : articleRepository.findRevision(article.getCurrentRevisionId()))
-                    .orElse(null);
-            return new ExploreArticleView(article, withImages(revision));
-        });
+        List<ExploreArticle> articles = articleRepository.search(criteria);
+        Set<String> referenced = articleRepository.findReferencedArticleIds(articles.stream()
+                .map(ExploreArticle::getArticleId)
+                .collect(Collectors.toList()));
+        return ExplorePageList.map(articles, article -> new ExploreArticleView(article,
+                latestRevision(article), !referenced.contains(article.getArticleId())));
     }
 
     /**
@@ -82,12 +81,7 @@ public class ExploreArticleAppService {
         ExploreArticle article = articleRepository.findByArticleId(articleId)
                 .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
                         "文章不存在: " + articleId));
-        ExploreArticleRevision revision = articleRepository.findLatestDraft(articleId)
-                .or(() -> article.getCurrentRevisionId() == null
-                        ? articleRepository.findLatestRevision(articleId)
-                        : articleRepository.findRevision(article.getCurrentRevisionId()))
-                .orElse(null);
-        return new ExploreArticleView(article, withImages(revision));
+        return toView(article, latestRevision(article));
     }
 
     /**
@@ -109,7 +103,7 @@ public class ExploreArticleAppService {
         articleRepository.replaceRevisionImages(revision.getRevisionId(), revision.getImages());
         audit(ExploreAction.CREATE, articleId, operator, now, "sourceType=" + sourceType.name());
         log.info("探索页文章创建成功: articleId={}, sourceType={}, operator={}", articleId, sourceType, operator);
-        return new ExploreArticleView(article, revision);
+        return toView(article, withImages(revision));
     }
 
     /**
@@ -161,7 +155,7 @@ public class ExploreArticleAppService {
         audit(ExploreAction.UPDATE, articleId, operator, now, "revisionNo=" + revision.getRevisionNo());
         log.info("探索页文章修改成功: articleId={}, revisionNo={}, operator={}",
                 articleId, revision.getRevisionNo(), operator);
-        return new ExploreArticleView(updated, revision);
+        return toView(updated, withImages(revision));
     }
 
     /**
@@ -184,11 +178,14 @@ public class ExploreArticleAppService {
             throw new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND, "待发布文章修订不存在");
         }
         if (revision.getStatus() == ExploreRevisionStatus.PUBLISHED) {
-            if (revision.getRevisionId().equals(article.getCurrentRevisionId())) {
-                return new ExploreArticleView(article, withImages(revision));
+            if (!revision.getRevisionId().equals(article.getCurrentRevisionId())) {
+                throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
+                        "已发布修订不可重复发布，请创建新草稿修订");
             }
-            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
-                    "已发布修订不可重复发布，请创建新草稿修订");
+            if (article.getStatus() != ExploreContentStatus.OFFLINE) {
+                return toView(article, withImages(revision));
+            }
+            return restoreOnline(article, revision, operator);
         }
         validateRevivable(article.getSourceType(), revision);
         Instant now = Instant.now(clock);
@@ -206,7 +203,30 @@ public class ExploreArticleAppService {
                 "revisionId=" + revision.getRevisionId());
         log.info("探索页文章发布成功: articleId={}, revisionId={}, operator={}",
                 articleId, revision.getRevisionId(), operator);
-        return new ExploreArticleView(updated, withImages(published));
+        return toView(updated, withImages(published));
+    }
+
+    /**
+     * 恢复上线：已下线文章的当前发布修订直接上线（不新建修订、不改写历史）
+     *
+     * @param article  文章根实体
+     * @param revision 当前已发布修订
+     * @param operator 操作人
+     * @return 文章管理视图
+     */
+    private ExploreArticleView restoreOnline(ExploreArticle article, ExploreArticleRevision revision,
+                                             String operator) {
+        Instant now = Instant.now(clock);
+        ExploreArticle restored = article.published(revision.getRevisionId(), operator, now);
+        if (articleRepository.update(restored, article.getLockVersion()) == 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
+                    "文章已被并发修改，上线失败");
+        }
+        audit(ExploreAction.PUBLISH, article.getArticleId(), operator, now,
+                "revisionId=" + revision.getRevisionId() + ",restore=true");
+        log.info("探索页文章恢复上线成功: articleId={}, revisionId={}, operator={}",
+                article.getArticleId(), revision.getRevisionId(), operator);
+        return toView(restored, withImages(revision));
     }
 
     /**
@@ -223,7 +243,7 @@ public class ExploreArticleAppService {
                 .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
                         "文章不存在: " + articleId));
         if (article.getStatus() == ExploreContentStatus.OFFLINE) {
-            return new ExploreArticleView(article, currentRevision(article));
+            return toView(article, currentRevision(article));
         }
         Instant now = Instant.now(clock);
         ExploreArticle updated = article.offline(operator, now);
@@ -233,7 +253,41 @@ public class ExploreArticleAppService {
         }
         audit(ExploreAction.OFFLINE, articleId, operator, now, null);
         log.info("探索页文章下线成功: articleId={}, operator={}", articleId, operator);
-        return new ExploreArticleView(updated, currentRevision(updated));
+        return toView(updated, currentRevision(updated));
+    }
+
+    /**
+     * 删除未被任何页面条目、卡片条目或跳转目标引用的文章（操作留痕保留）
+     *
+     * @param articleId          文章标识
+     * @param expectedLockVersion 期望乐观锁版本
+     * @param operator           操作人
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(String articleId, Integer expectedLockVersion, String operator) {
+        String currentOperator = ExploreGuard.requireOperator(operator);
+        String id = ExploreGuard.requireText(articleId, "文章标识", 64);
+        int lockVersion = ExploreGuard.requireLockVersion(expectedLockVersion);
+        ExploreArticle article = articleRepository.findByArticleIdForUpdate(id)
+                .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
+                        "文章不存在: " + id));
+        if (article.getLockVersion() != lockVersion) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
+                    "文章已被修改，请基于最新乐观锁版本重试");
+        }
+        if (!articleRepository.findReferencedArticleIds(List.of(id)).isEmpty()) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "文章已被页面或卡片引用，只能下线保留历史");
+        }
+        articleRepository.deleteRevisionImages(id);
+        articleRepository.deleteRevisions(id);
+        if (articleRepository.deleteByArticleId(id, lockVersion) == 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
+                    "文章已被并发修改，删除失败");
+        }
+        Instant now = Instant.now(clock);
+        audit(ExploreAction.DELETE_CONTENT, id, currentOperator, now, null);
+        log.info("探索页文章删除成功: articleId={}, operator={}", id, currentOperator);
     }
 
     private ExploreArticleRevision currentRevision(ExploreArticle article) {
@@ -241,6 +295,34 @@ public class ExploreArticleAppService {
             return withImages(articleRepository.findLatestRevision(article.getArticleId()).orElse(null));
         }
         return withImages(articleRepository.findRevision(article.getCurrentRevisionId()).orElse(null));
+    }
+
+    /**
+     * 统一构造管理视图（含可删除标记）
+     *
+     * @param article  文章根实体
+     * @param revision 展示修订
+     * @return 文章管理视图
+     */
+    private ExploreArticleView toView(ExploreArticle article, ExploreArticleRevision revision) {
+        boolean deletable = article != null && articleRepository
+                .findReferencedArticleIds(List.of(article.getArticleId())).isEmpty();
+        return new ExploreArticleView(article, revision, deletable);
+    }
+
+    /**
+     * 列表/详情展示修订：优先最新草稿，否则当前发布修订，最后回退最新修订
+     *
+     * @param article 文章根实体
+     * @return 展示修订（含图片）
+     */
+    private ExploreArticleRevision latestRevision(ExploreArticle article) {
+        return withImages(articleRepository
+                .findLatestDraft(article.getArticleId())
+                .or(() -> article.getCurrentRevisionId() == null
+                        ? articleRepository.findLatestRevision(article.getArticleId())
+                        : articleRepository.findRevision(article.getCurrentRevisionId()))
+                .orElse(null));
     }
 
     private ExploreArticleRevision buildRevision(String articleId, int revisionNo, ExploreSourceType sourceType,

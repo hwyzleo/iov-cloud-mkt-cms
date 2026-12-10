@@ -315,6 +315,8 @@ public final class ExploreWebAssembler {
         view.put("articleId", article.getArticleId());
         view.put("sourceType", article.getSourceType() == null ? null : article.getSourceType().name());
         view.put("status", article.getStatus() == null ? null : article.getStatus().name());
+        view.put("publishState", data.getPublishState());
+        view.put("deletable", data.isDeletable());
         view.put("currentRevisionId", article.getCurrentRevisionId());
         view.put("lockVersion", article.getLockVersion());
         view.put("revisionId", revision == null ? null : revision.getRevisionId());
@@ -348,6 +350,7 @@ public final class ExploreWebAssembler {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("cardId", card.getCardId());
         view.put("status", card.getStatus() == null ? null : card.getStatus().name());
+        view.put("publishState", data.getPublishState());
         view.put("currentRevisionId", card.getCurrentRevisionId());
         view.put("lockVersion", card.getLockVersion());
         view.put("revisionId", revision == null ? null : revision.getRevisionId());

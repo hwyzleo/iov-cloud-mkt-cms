@@ -28,6 +28,11 @@ public enum ExploreAction {
     OFFLINE,
 
     /**
+     * 删除未被页面或卡片引用的内容
+     */
+    DELETE_CONTENT,
+
+    /**
      * 保存页面草稿
      */
     SAVE_DRAFT,

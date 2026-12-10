@@ -54,4 +54,35 @@ public interface ExploreArticleRepository {
      * @return 图片列表
      */
     java.util.List<net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage> findRevisionImages(String revisionId);
+
+    /**
+     * 批量检索被引用的文章标识（页面条目、卡片条目或跳转目标引用）
+     *
+     * @param articleIds 文章标识集合
+     * @return 被引用的文章标识集合
+     */
+    java.util.Set<String> findReferencedArticleIds(Collection<String> articleIds);
+
+    /**
+     * 删除文章全部修订图片（仅未被引用的文章可删除）
+     *
+     * @param articleId 文章标识
+     */
+    void deleteRevisionImages(String articleId);
+
+    /**
+     * 删除文章全部修订（仅未被引用的文章可删除）
+     *
+     * @param articleId 文章标识
+     */
+    void deleteRevisions(String articleId);
+
+    /**
+     * 删除文章根实体（乐观锁）
+     *
+     * @param articleId          文章标识
+     * @param expectedLockVersion 期望乐观锁版本
+     * @return 影响行数
+     */
+    int deleteByArticleId(String articleId, int expectedLockVersion);
 }

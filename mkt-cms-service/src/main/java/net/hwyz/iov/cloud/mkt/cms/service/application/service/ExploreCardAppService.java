@@ -199,11 +199,14 @@ public class ExploreCardAppService {
             throw new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND, "待发布卡片修订不存在");
         }
         if (revision.getStatus() == ExploreRevisionStatus.PUBLISHED) {
-            if (revision.getRevisionId().equals(card.getCurrentRevisionId())) {
+            if (!revision.getRevisionId().equals(card.getCurrentRevisionId())) {
+                throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
+                        "已发布修订不可重复发布，请创建新草稿修订");
+            }
+            if (card.getStatus() != ExploreContentStatus.OFFLINE) {
                 return get(cardId);
             }
-            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
-                    "已发布修订不可重复发布，请创建新草稿修订");
+            return restoreOnline(card, revision, operator);
         }
         validateCardContentForPublish(revision);
         validateItemsForPublish(revision.getRevisionId());
@@ -220,6 +223,27 @@ public class ExploreCardAppService {
         audit(ExploreAction.PUBLISH, cardId, operator, now, "revisionId=" + revision.getRevisionId());
         log.info("探索页卡片发布成功: cardId={}, revisionId={}", cardId, revision.getRevisionId());
         return get(cardId);
+    }
+
+    /**
+     * 恢复上线：已下线卡片的当前发布修订直接上线（不新建修订、不改写历史）
+     *
+     * @param card     卡片根实体
+     * @param revision 当前已发布修订
+     * @param operator 操作人
+     * @return 卡片管理视图
+     */
+    private ExploreCardView restoreOnline(ExploreCard card, ExploreCardRevision revision, String operator) {
+        Instant now = Instant.now(clock);
+        ExploreCard restored = card.published(revision.getRevisionId(), operator, now);
+        if (cardRepository.update(restored, card.getLockVersion()) == 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
+                    "卡片已被并发修改，上线失败");
+        }
+        audit(ExploreAction.PUBLISH, card.getCardId(), operator, now,
+                "revisionId=" + revision.getRevisionId() + ",restore=true");
+        log.info("探索页卡片恢复上线成功: cardId={}, revisionId={}", card.getCardId(), revision.getRevisionId());
+        return get(card.getCardId());
     }
 
     /**
