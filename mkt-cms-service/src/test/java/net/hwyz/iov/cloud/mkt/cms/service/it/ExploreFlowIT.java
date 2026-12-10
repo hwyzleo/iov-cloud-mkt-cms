@@ -16,6 +16,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreCardCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePagePublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePageSaveCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleReferenceView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreCardView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExplorePageData;
@@ -26,12 +27,14 @@ import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreMobileQuery
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExplorePageAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExplorePublishAppService;
 import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreScheduleTxService;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreArticleReferenceSourceType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreComponentType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreContentStatus;import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreItemType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExplorePageStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleReference;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityFeedPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityGroup;
@@ -71,6 +74,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -921,6 +931,161 @@ class ExploreFlowIT {
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM cms_explore_article WHERE article_id = ?",
                 Integer.class, referenced.getArticle().getArticleId()));
+    }
+
+    @Test
+    @DisplayName("AT-044：文章引用明细覆盖四类引用，页面草稿与已发布版本同时引用")
+    void 文章引用明细四类覆盖() {
+        ExploreArticleView article = publishedArticle("引用明细文章", "<p>正文</p>");
+        ExploreArticleView otherArticle = publishedArticle("引用明细其他文章", "<p>其他</p>");
+        ExploreCardView itemCard = publishedCard("条目卡片", List.of(article));
+        publishedDirectCard("目标卡片", article);
+
+        ExplorePageSaveCmd.Component cardWithTarget = ExplorePageSaveCmd.Component.builder()
+                .type(ExploreComponentType.CARD_GRID.name())
+                .sortNo(10)
+                .config(Map.of("style", "ADAPTIVE_GRID"))
+                .items(List.of(ExplorePageSaveCmd.Item.builder()
+                        .itemType(ExploreItemType.CARD.name())
+                        .refId(itemCard.getCard().getCardId())
+                        .refRevisionId(itemCard.getRevision().getRevisionId())
+                        .sortNo(10)
+                        .target(articleTarget(article))
+                        .build()))
+                .build();
+        ExplorePageSaveCmd.Component feed = feedComponent(List.of(article, otherArticle));
+        savePage(0, List.of(cardWithTarget, feed));
+        publishPage("req-cr011-refs", null, "IMMEDIATE", null, null);
+        // 发布后保留版本 0 草稿：页面草稿与已发布版本同时引用同一文章
+        savePage(pageAppService.getDraft(CHANNEL).getPage().getLockVersion(),
+                List.of(cardWithTarget, feed));
+
+        String articleId = article.getArticle().getArticleId();
+        ExploreArticleView offline = articleAppService.offline(ExploreContentPublishCmd.builder()
+                .objectId(articleId).operator(OPERATOR).build());
+
+        ExploreArticleReferenceView view = articleAppService.references(articleId);
+        assertEquals(articleId, view.getArticleId());
+        assertEquals("OFFLINE", view.getPublishState());
+        assertFalse(view.isDeletable());
+        assertEquals(view.getReferenceCount(), view.getReferences().size());
+        assertEquals(Set.of(ExploreArticleReferenceSourceType.PAGE_ITEM,
+                        ExploreArticleReferenceSourceType.PAGE_TARGET,
+                        ExploreArticleReferenceSourceType.CARD_ITEM,
+                        ExploreArticleReferenceSourceType.CARD_TARGET),
+                view.getReferences().stream().map(ExploreArticleReference::getSourceType)
+                        .collect(Collectors.toSet()), "四类引用必须逐类命中");
+        assertTrue(view.getReferences().stream().anyMatch(reference ->
+                        reference.getSourceType() == ExploreArticleReferenceSourceType.PAGE_ITEM
+                                && reference.isDraft() && reference.getPageVersion() == 0),
+                "草稿页面必须命中并标记 draft=true");
+        assertTrue(view.getReferences().stream().anyMatch(reference ->
+                        reference.getSourceType() == ExploreArticleReferenceSourceType.PAGE_ITEM
+                                && reference.isCurrent() && reference.getPageVersion() >= 1),
+                "已发布且生效的页面必须标记 current=true");
+        assertTrue(view.getReferences().stream().anyMatch(reference ->
+                        reference.getSourceType() == ExploreArticleReferenceSourceType.PAGE_TARGET
+                                && reference.getTargetType() == ExploreTargetType.ARTICLE
+                                && reference.getChannelCode() != null
+                                && reference.getChannelName() != null),
+                "页面跳转目标必须携带频道与目标类型");
+        assertTrue(view.getReferences().stream().anyMatch(reference ->
+                        reference.getSourceType() == ExploreArticleReferenceSourceType.CARD_ITEM
+                                && "条目卡片".equals(reference.getCardName())
+                                && reference.getRevisionNo() != null
+                                && reference.isCardCurrent()),
+                "卡片条目必须携带卡片、修订号与当前发布修订标记");
+        List<ExploreArticleReferenceSourceType> ordered = view.getReferences().stream()
+                .map(ExploreArticleReference::getSourceType).toList();
+        assertTrue(ordered.indexOf(ExploreArticleReferenceSourceType.PAGE_ITEM)
+                < ordered.indexOf(ExploreArticleReferenceSourceType.PAGE_TARGET));
+        assertTrue(ordered.indexOf(ExploreArticleReferenceSourceType.CARD_ITEM)
+                < ordered.indexOf(ExploreArticleReferenceSourceType.CARD_TARGET));
+
+        ExploreException refused = assertThrows(ExploreException.class,
+                () -> articleAppService.delete(articleId, offline.getArticle().getLockVersion(), OPERATOR));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, refused.getErrorCode());
+        assertEquals("105009", refused.getErrorCode().getCode());
+        assertTrue(refused.getMessage().startsWith("文章被 " + view.getReferenceCount() + " 处引用："),
+                refused.getMessage());
+        assertTrue(refused.getMessage().contains("卡片「条目卡片」修订 1"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("页面 RECOMMEND"), refused.getMessage());
+        assertTrue(refused.getMessage().length() <= 512, "105009 detail 不得超过 512 字符");
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article WHERE article_id = ?",
+                Integer.class, articleId), "引用命中不得删除任何数据");
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article_revision WHERE article_id = ?",
+                Integer.class, articleId));
+    }
+
+    @Test
+    @DisplayName("AT-045/AT-046：已发布拒绝删除，FOR UPDATE 并发删除仅一次成功并级联清零")
+    void 文章删除状态门禁与并发() throws Exception {
+        ExploreArticleView created = articleAppService.create(ExploreArticleCmd.builder()
+                .sourceType("OFFICIAL")
+                .title("并发删除文章")
+                .summary("摘要")
+                .body("<p>正文</p>")
+                .images(List.of(testImage("https://assets.example/del.png", "image/png")))
+                .operator(OPERATOR)
+                .build());
+        String articleId = created.getArticle().getArticleId();
+        ExploreArticleView published = articleAppService.publish(ExploreContentPublishCmd.builder()
+                .objectId(articleId).operator(OPERATOR).build());
+        String revisionId = published.getRevision().getRevisionId();
+
+        ExploreException blocked = assertThrows(ExploreException.class,
+                () -> articleAppService.delete(articleId, published.getArticle().getLockVersion(), OPERATOR));
+        assertEquals("105009", blocked.getErrorCode().getCode());
+        assertTrue(blocked.getMessage().contains("请先下线后再删除"));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article WHERE article_id = ?",
+                Integer.class, articleId), "状态门禁不得删除任何数据");
+
+        ExploreArticleView offline = articleAppService.offline(ExploreContentPublishCmd.builder()
+                .objectId(articleId).operator(OPERATOR).build());
+        int lockVersion = offline.getArticle().getLockVersion();
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article_image WHERE article_revision_id = ?",
+                Integer.class, revisionId));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        AtomicInteger success = new AtomicInteger();
+        AtomicInteger refused = new AtomicInteger();
+        try {
+            List<Future<?>> futures = List.of(
+                    pool.submit(() -> attemptDelete(articleId, lockVersion, success, refused)),
+                    pool.submit(() -> attemptDelete(articleId, lockVersion, success, refused)));
+            for (Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, success.get(), "FOR UPDATE 下并发删除仅一次成功");
+        assertEquals(1, refused.get(), "另一个并发删除必须被拒绝");
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article WHERE article_id = ?",
+                Integer.class, articleId));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article_revision WHERE article_id = ?",
+                Integer.class, articleId));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cms_explore_article_image WHERE article_revision_id = ?",
+                Integer.class, revisionId));
+        assertEquals("DELETE_CONTENT", jdbcTemplate.queryForObject(
+                "SELECT action FROM cms_explore_operation WHERE object_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, articleId));
+    }
+
+    private void attemptDelete(String articleId, int lockVersion, AtomicInteger success, AtomicInteger refused) {
+        try {
+            articleAppService.delete(articleId, lockVersion, OPERATOR);
+            success.incrementAndGet();
+        } catch (ExploreException exception) {
+            refused.incrementAndGet();
+        }
     }
 
     @Test

@@ -64,6 +64,18 @@ public interface ExploreArticleRepository {
     java.util.Set<String> findReferencedArticleIds(Collection<String> articleIds);
 
     /**
+     * 查询文章四类引用明细（MKT-CMS-DSN-CR-011 §24.1.1）
+     * <p>
+     * 与 {@link #findReferencedArticleIds(Collection)} 使用同一领域判定，
+     * 引用明细接口与删除门禁不得出现口径差；结果按稳定顺序排序。
+     *
+     * @param articleId 文章标识
+     * @return 引用明细（无引用时为空列表）
+     */
+    java.util.List<net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleReference>
+            findArticleReferences(String articleId);
+
+    /**
      * 删除文章全部修订图片（仅未被引用的文章可删除）
      *
      * @param articleId 文章标识

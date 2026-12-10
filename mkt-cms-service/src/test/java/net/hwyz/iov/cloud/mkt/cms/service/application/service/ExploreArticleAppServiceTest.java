@@ -1,13 +1,16 @@
 package net.hwyz.iov.cloud.mkt.cms.service.application.service;
 
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleReferenceView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleView;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreArticleReferenceSourceType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreContentStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreRevisionStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreSourceType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleReference;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleSearchCriteria;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
@@ -103,7 +106,7 @@ class ExploreArticleAppServiceTest {
         assertEquals(REVISION_ID, captor.getValue().getCurrentRevisionId(), "当前发布修订不变");
         assertEquals(4, captor.getValue().getLockVersion(), "恢复上线必须递增乐观锁");
         assertEquals(ExploreArticleView.PUBLISH_STATE_PUBLISHED, view.getPublishState());
-        assertTrue(view.isDeletable(), "未被引用的文章可删除");
+        assertFalse(view.isDeletable(), "已发布文章需先下线才能删除（状态门禁）");
         verify(articleRepository, never()).insertRevision(any(ExploreArticleRevision.class));
         verify(operationRepository).insert(any(ExploreOperation.class));
     }
@@ -158,7 +161,7 @@ class ExploreArticleAppServiceTest {
     void 删除未被引用文章() {
         when(articleRepository.findByArticleIdForUpdate(ARTICLE_ID))
                 .thenReturn(Optional.of(article(ExploreContentStatus.OFFLINE, 5)));
-        when(articleRepository.findReferencedArticleIds(List.of(ARTICLE_ID))).thenReturn(Set.of());
+        when(articleRepository.findArticleReferences(ARTICLE_ID)).thenReturn(List.of());
         when(articleRepository.deleteByArticleId(ARTICLE_ID, 5)).thenReturn(1);
 
         articleAppService.delete(ARTICLE_ID, 5, OPERATOR);
@@ -170,11 +173,30 @@ class ExploreArticleAppServiceTest {
     }
 
     @Test
+    @DisplayName("已发布文章删除返回 105009 且不查引用、不删除任何数据")
+    void 已发布文章禁止删除() {
+        when(articleRepository.findByArticleIdForUpdate(ARTICLE_ID))
+                .thenReturn(Optional.of(article(ExploreContentStatus.PUBLISHED, 5)));
+
+        ExploreException exception = assertThrows(ExploreException.class,
+                () -> articleAppService.delete(ARTICLE_ID, 5, OPERATOR));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, exception.getErrorCode());
+        assertEquals("105009", exception.getErrorCode().getCode());
+        assertTrue(exception.getMessage().contains("请先下线后再删除"));
+        verify(articleRepository, never()).findArticleReferences(anyString());
+        verify(articleRepository, never()).deleteRevisionImages(ARTICLE_ID);
+        verify(articleRepository, never()).deleteRevisions(ARTICLE_ID);
+        verify(articleRepository, never()).deleteByArticleId(ARTICLE_ID, 5);
+    }
+
+    @Test
     @DisplayName("被页面或卡片引用的文章删除返回 105009 且不删除任何数据")
     void 被引用文章禁止删除() {
         when(articleRepository.findByArticleIdForUpdate(ARTICLE_ID))
                 .thenReturn(Optional.of(article(ExploreContentStatus.OFFLINE, 5)));
-        when(articleRepository.findReferencedArticleIds(List.of(ARTICLE_ID))).thenReturn(Set.of(ARTICLE_ID));
+        when(articleRepository.findArticleReferences(ARTICLE_ID)).thenReturn(List.of(
+                pageReference(ExploreArticleReferenceSourceType.PAGE_ITEM, "RECOMMEND", 7, 10),
+                pageReference(ExploreArticleReferenceSourceType.PAGE_TARGET, "RECOMMEND", 7, 10)));
 
         ExploreException exception = assertThrows(ExploreException.class,
                 () -> articleAppService.delete(ARTICLE_ID, 5, OPERATOR));
@@ -183,6 +205,104 @@ class ExploreArticleAppServiceTest {
         verify(articleRepository, never()).deleteRevisionImages(ARTICLE_ID);
         verify(articleRepository, never()).deleteRevisions(ARTICLE_ID);
         verify(articleRepository, never()).deleteByArticleId(ARTICLE_ID, 5);
+    }
+
+    @Test
+    @DisplayName("105009 摘要按页面/卡片分组并合并条目与跳转目标")
+    void 引用阻止删除摘要() {
+        when(articleRepository.findByArticleIdForUpdate(ARTICLE_ID))
+                .thenReturn(Optional.of(article(ExploreContentStatus.OFFLINE, 5)));
+        when(articleRepository.findArticleReferences(ARTICLE_ID)).thenReturn(List.of(
+                pageReference(ExploreArticleReferenceSourceType.PAGE_ITEM, "RECOMMEND", 7, 10),
+                pageReference(ExploreArticleReferenceSourceType.PAGE_TARGET, "RECOMMEND", 7, 10),
+                cardReference(ExploreArticleReferenceSourceType.CARD_ITEM),
+                cardReference(ExploreArticleReferenceSourceType.CARD_TARGET)));
+
+        ExploreException exception = assertThrows(ExploreException.class,
+                () -> articleAppService.delete(ARTICLE_ID, 5, OPERATOR));
+
+        String detail = exception.getMessage();
+        assertTrue(detail.startsWith("文章被 4 处引用：页面 RECOMMEND 第 7 版（ARTICLE_FEED 第 10 条·条目、跳转目标）"),
+                detail);        assertTrue(detail.contains("卡片「春季活动」修订 2（条目、跳转目标）"), detail);
+        assertTrue(detail.length() <= 512, "detail 不得超过 512 字符");
+    }
+
+    @Test
+    @DisplayName("引用明细：稳定排序、引用数与可删除标记")
+    void 引用明细稳定排序与标记() {
+        when(articleRepository.findByArticleId(ARTICLE_ID))
+                .thenReturn(Optional.of(article(ExploreContentStatus.OFFLINE, 5)));
+        when(articleRepository.findArticleReferences(ARTICLE_ID)).thenReturn(List.of(
+                cardReference(ExploreArticleReferenceSourceType.CARD_ITEM),
+                pageReference(ExploreArticleReferenceSourceType.PAGE_ITEM, "RECOMMEND", 7, 20),
+                pageReference(ExploreArticleReferenceSourceType.PAGE_TARGET, "ACTIVITY", 0, 10)));
+
+        ExploreArticleReferenceView view = articleAppService.references(ARTICLE_ID);
+
+        assertEquals(ARTICLE_ID, view.getArticleId());
+        assertEquals("OFFLINE", view.getPublishState());
+        assertFalse(view.isDeletable());
+        assertEquals(3, view.getReferenceCount());
+        assertEquals("RECOMMEND", view.getReferences().get(0).getChannelCode(),
+                "sourceType 固定顺序优先");
+        assertEquals(ExploreArticleReferenceSourceType.PAGE_ITEM, view.getReferences().get(0).getSourceType());
+        assertEquals(ExploreArticleReferenceSourceType.PAGE_TARGET, view.getReferences().get(1).getSourceType());
+        assertEquals("ACTIVITY", view.getReferences().get(1).getChannelCode());
+        assertEquals(ExploreArticleReferenceSourceType.CARD_ITEM, view.getReferences().get(2).getSourceType());
+    }
+
+    @Test
+    @DisplayName("未发布且未被引用的文章可删除")
+    void 未发布未引用文章可删除() {
+        ExploreArticle unpublished = ExploreArticle.builder()
+                .articleId(ARTICLE_ID)
+                .sourceType(ExploreSourceType.OFFICIAL)
+                .status(ExploreContentStatus.PUBLISHED)
+                .currentRevisionId(null)
+                .lockVersion(1)
+                .build();
+        when(articleRepository.findByArticleIdForUpdate(ARTICLE_ID))
+                .thenReturn(Optional.of(unpublished));
+        when(articleRepository.findArticleReferences(ARTICLE_ID)).thenReturn(List.of());
+        when(articleRepository.deleteByArticleId(ARTICLE_ID, 1)).thenReturn(1);
+
+        articleAppService.delete(ARTICLE_ID, 1, OPERATOR);
+
+        verify(articleRepository).deleteByArticleId(ARTICLE_ID, 1);
+    }
+
+    private ExploreArticleReference pageReference(ExploreArticleReferenceSourceType sourceType, String channelCode,
+                                                  Integer pageVersion, Integer sortNo) {
+        return ExploreArticleReference.builder()
+                .sourceType(sourceType)
+                .channelCode(channelCode)
+                .channelName(channelCode)
+                .pageId("pg_" + channelCode + "_" + pageVersion)
+                .pageVersion(pageVersion)
+                .pageStatus(pageVersion == 0 ? "DRAFT" : "PUBLISHED")
+                .draft(pageVersion == 0)
+                .current(pageVersion != 0)
+                .componentType("ARTICLE_FEED")
+                .componentId("cmp_1")
+                .itemId("it_1")
+                .sortNo(sortNo)
+                .targetType(sourceType == ExploreArticleReferenceSourceType.PAGE_TARGET
+                        ? net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType.ARTICLE : null)
+                .build();
+    }
+
+    private ExploreArticleReference cardReference(ExploreArticleReferenceSourceType sourceType) {
+        return ExploreArticleReference.builder()
+                .sourceType(sourceType)
+                .cardId("cd_1")
+                .cardName("春季活动")
+                .cardRevisionId("crv_2")
+                .revisionNo(2)
+                .cardCurrent(true)
+                .sortNo(sourceType == ExploreArticleReferenceSourceType.CARD_ITEM ? 10 : null)
+                .targetType(sourceType == ExploreArticleReferenceSourceType.CARD_TARGET
+                        ? net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType.ARTICLE : null)
+                .build();
     }
 
     @Test
@@ -230,7 +350,7 @@ class ExploreArticleAppServiceTest {
         assertEquals(ExploreArticleView.PUBLISH_STATE_PUBLISHED, views.get(1).getPublishState());
         assertEquals(ExploreArticleView.PUBLISH_STATE_OFFLINE, views.get(2).getPublishState());
         assertTrue(views.get(0).isDeletable());
-        assertTrue(views.get(1).isDeletable());
+        assertFalse(views.get(1).isDeletable(), "已发布文章需先下线才能删除（状态门禁）");
         assertFalse(views.get(2).isDeletable(), "被引用的已下线文章不可删除");
     }
 

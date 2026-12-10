@@ -4,8 +4,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreArticleCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleReferenceView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleView;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreAction;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreArticleReferenceSourceType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreContentStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreRevisionStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreSourceType;
@@ -18,6 +20,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.util.ExplorePageList;
 import net.hwyz.iov.cloud.mkt.cms.service.common.util.HexSha256;
 import net.hwyz.iov.cloud.mkt.cms.service.common.util.TraceContext;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleReference;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleSearchCriteria;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
@@ -68,7 +71,9 @@ public class ExploreArticleAppService {
                 .map(ExploreArticle::getArticleId)
                 .collect(Collectors.toList()));
         return ExplorePageList.map(articles, article -> new ExploreArticleView(article,
-                latestRevision(article), !referenced.contains(article.getArticleId())));
+                latestRevision(article), !referenced.contains(article.getArticleId())
+                        && !ExploreArticleView.PUBLISH_STATE_PUBLISHED.equals(
+                                ExploreArticleView.publishStateOf(article))));
     }
 
     /**
@@ -256,8 +261,29 @@ public class ExploreArticleAppService {
         return toView(updated, currentRevision(updated));
     }
 
+    private static final int REFERENCE_DETAIL_MAX_LENGTH = 512;
+
+    /**
+     * 查询文章引用明细（只读、无副作用；不回传正文与作者敏感信息）
+     *
+     * @param articleId 文章标识
+     * @return 引用明细视图
+     */
+    public ExploreArticleReferenceView references(String articleId) {
+        String id = ExploreGuard.requireText(articleId, "文章标识", 64);
+        ExploreArticle article = articleRepository.findByArticleId(id)
+                .orElseThrow(() -> new ExploreException(ExploreErrorCode.EXPLORE_CONTENT_NOT_FOUND,
+                        "文章不存在: " + id));
+        List<ExploreArticleReference> references = referencesOf(id);
+        return new ExploreArticleReferenceView(id, ExploreArticleView.publishStateOf(article),
+                isDeletable(article, references), references);
+    }
+
     /**
      * 删除未被任何页面条目、卡片条目或跳转目标引用的文章（操作留痕保留）
+     * <p>
+     * 锁内先做状态门禁（仅已下线/未发布可删），再做引用门禁（命中返回 105009 且不删除任何数据）；
+     * 两个门禁与引用明细接口使用同一领域判定，不允许口径差。
      *
      * @param articleId          文章标识
      * @param expectedLockVersion 期望乐观锁版本
@@ -275,9 +301,14 @@ public class ExploreArticleAppService {
             throw new ExploreException(ExploreErrorCode.EXPLORE_VERSION_CONFLICT,
                     "文章已被修改，请基于最新乐观锁版本重试");
         }
-        if (!articleRepository.findReferencedArticleIds(List.of(id)).isEmpty()) {
+        if (ExploreArticleView.PUBLISH_STATE_PUBLISHED.equals(ExploreArticleView.publishStateOf(article))) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                    "文章已被页面或卡片引用，只能下线保留历史");
+                    "文章已发布，请先下线后再删除");
+        }
+        List<ExploreArticleReference> references = referencesOf(id);
+        if (!references.isEmpty()) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    referenceSummary(references));
         }
         articleRepository.deleteRevisionImages(id);
         articleRepository.deleteRevisions(id);
@@ -288,6 +319,117 @@ public class ExploreArticleAppService {
         Instant now = Instant.now(clock);
         audit(ExploreAction.DELETE_CONTENT, id, currentOperator, now, null);
         log.info("探索页文章删除成功: articleId={}, operator={}", id, currentOperator);
+    }
+
+    /**
+     * 查询并按稳定顺序返回引用明细
+     *
+     * @param articleId 文章标识
+     * @return 引用明细
+     */
+    private List<ExploreArticleReference> referencesOf(String articleId) {
+        List<ExploreArticleReference> references = new ArrayList<>(
+                articleRepository.findArticleReferences(articleId));
+        references.sort(ExploreArticleReference.stableOrder());
+        return List.copyOf(references);
+    }
+
+    /**
+     * 是否可删除：未被引用且非已发布（与删除门禁完全一致）
+     *
+     * @param article    文章根实体
+     * @param references 引用明细
+     * @return 是否可删除
+     */
+    private boolean isDeletable(ExploreArticle article, List<ExploreArticleReference> references) {
+        return article != null
+                && !ExploreArticleView.PUBLISH_STATE_PUBLISHED.equals(ExploreArticleView.publishStateOf(article))
+                && references.isEmpty();
+    }
+
+    /**
+     * 构造 105009 detail 摘要（≤512 字符；按页面/卡片分组，“条目/跳转目标”合并）
+     *
+     * @param references 引用明细（已稳定排序）
+     * @return 引用摘要
+     */
+    private String referenceSummary(List<ExploreArticleReference> references) {
+        Map<String, String> pageTitles = new LinkedHashMap<>();
+        Map<String, Map<String, List<String>>> pageEntries = new LinkedHashMap<>();
+        Map<String, String> cardTitles = new LinkedHashMap<>();
+        Map<String, List<String>> cardFlags = new LinkedHashMap<>();
+        for (ExploreArticleReference reference : references) {
+            if (reference.getSourceType() == ExploreArticleReferenceSourceType.PAGE_ITEM
+                    || reference.getSourceType() == ExploreArticleReferenceSourceType.PAGE_TARGET) {
+                String pageKey = pageKey(reference);
+                pageTitles.putIfAbsent(pageKey, pageTitle(reference));
+                Map<String, List<String>> entries = pageEntries.computeIfAbsent(pageKey,
+                        ignored -> new LinkedHashMap<>());
+                addFlag(entries.computeIfAbsent(pageEntryKey(reference), ignored -> new ArrayList<>()),
+                        reference.getSourceType().getSummaryLabel());
+                continue;
+            }
+            String cardKey = reference.getCardRevisionId() == null
+                    ? reference.getCardId() : reference.getCardRevisionId();
+            cardTitles.putIfAbsent(cardKey, cardTitle(reference));
+            addFlag(cardFlags.computeIfAbsent(cardKey, ignored -> new ArrayList<>()),
+                    reference.getSourceType().getSummaryLabel());
+        }
+        List<String> descriptions = new ArrayList<>();
+        pageEntries.forEach((pageKey, entries) -> {
+            List<String> rendered = new ArrayList<>();
+            entries.forEach((entryKey, flags) -> rendered.add(entryLabel(entryKey, flags)));
+            descriptions.add(pageTitles.get(pageKey) + "（" + String.join("；", rendered) + "）");
+        });
+        cardFlags.forEach((cardKey, flags) -> descriptions.add(
+                cardTitles.get(cardKey) + "（" + String.join("、", flags) + "）"));
+        String summary = "文章被 " + references.size() + " 处引用：" + String.join("；", descriptions);
+        if (summary.length() > REFERENCE_DETAIL_MAX_LENGTH) {
+            summary = summary.substring(0, REFERENCE_DETAIL_MAX_LENGTH - 1) + "…";
+        }
+        return summary;
+    }
+
+    private void addFlag(List<String> flags, String flag) {
+        if (!flags.contains(flag)) {
+            flags.add(flag);
+        }
+    }
+
+    private String pageKey(ExploreArticleReference reference) {
+        return reference.getChannelCode() + "#" + reference.getPageId() + "#" + reference.getPageVersion();
+    }
+
+    private String pageTitle(ExploreArticleReference reference) {
+        String version = reference.isDraft()
+                ? "草稿" : "第 " + reference.getPageVersion() + " 版";
+        return "页面 " + reference.getChannelCode() + " " + version;
+    }
+
+    private String pageEntryKey(ExploreArticleReference reference) {
+        return (reference.getComponentType() == null ? "" : reference.getComponentType())
+                + "#" + (reference.getSortNo() == null ? "" : reference.getSortNo());
+    }
+
+    private String entryLabel(String entryKey, List<String> flags) {
+        String[] parts = entryKey.split("#", -1);
+        StringBuilder label = new StringBuilder();
+        if (!parts[0].isEmpty()) {
+            label.append(parts[0]).append(' ');
+        }
+        if (parts.length > 1 && !parts[1].isEmpty()) {
+            label.append("第 ").append(parts[1]).append(" 条");
+        }
+        if (label.length() == 0) {
+            label.append(String.join("、", flags));
+        } else if (!(flags.size() == 1 && "条目".equals(flags.get(0)))) {
+            label.append('·').append(String.join("、", flags));
+        }
+        return label.toString();
+    }
+
+    private String cardTitle(ExploreArticleReference reference) {
+        return "卡片「" + reference.getCardName() + "」修订 " + reference.getRevisionNo();
     }
 
     private ExploreArticleRevision currentRevision(ExploreArticle article) {
@@ -305,8 +447,8 @@ public class ExploreArticleAppService {
      * @return 文章管理视图
      */
     private ExploreArticleView toView(ExploreArticle article, ExploreArticleRevision revision) {
-        boolean deletable = article != null && articleRepository
-                .findReferencedArticleIds(List.of(article.getArticleId())).isEmpty();
+        boolean deletable = article != null && isDeletable(article,
+                articleRepository.findArticleReferences(article.getArticleId()));
         return new ExploreArticleView(article, revision, deletable);
     }
 

@@ -133,6 +133,19 @@ public class MptExploreArticleController extends BaseController {
     }
 
     /**
+     * 查询文章引用明细（删除前预检与删除被拒后的明细展示共用）
+     *
+     * @param articleId 文章标识
+     * @return 引用明细
+     */
+    @RequiresPermissions("mkt:cms:explore:query")
+    @GetMapping("/{articleId}/references")
+    public ApiResponse<Map<String, Object>> references(@PathVariable("articleId") String articleId) {
+        return ApiResponse.ok(ExploreWebAssembler.toArticleReferencesView(
+                articleAppService.references(articleId)));
+    }
+
+    /**
      * 删除未被页面或卡片引用的文章（被引用时只能下线保留历史）
      *
      * @param articleId   文章标识

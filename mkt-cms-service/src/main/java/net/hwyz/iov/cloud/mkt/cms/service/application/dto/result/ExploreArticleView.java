@@ -57,6 +57,16 @@ public class ExploreArticleView {
      * @return UNPUBLISHED / PUBLISHED / OFFLINE
      */
     public String getPublishState() {
+        return publishStateOf(article);
+    }
+
+    /**
+     * 派生指定文章根的发布状态
+     *
+     * @param article 文章根实体
+     * @return UNPUBLISHED / PUBLISHED / OFFLINE
+     */
+    public static String publishStateOf(ExploreArticle article) {
         if (article == null || article.getCurrentRevisionId() == null) {
             return PUBLISH_STATE_UNPUBLISHED;
         }

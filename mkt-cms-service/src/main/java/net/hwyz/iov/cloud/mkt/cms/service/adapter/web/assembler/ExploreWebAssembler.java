@@ -17,6 +17,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreChannelPubl
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePagePublishCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExplorePageSaveCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleReferenceView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreArticleView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreCardView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExploreChannelView;
@@ -26,6 +27,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ExplorePublishR
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreImageLayout;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticle;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleReference;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreArticleRevision;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCard;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCardItem;
@@ -251,6 +253,47 @@ public final class ExploreWebAssembler {
 
     public static Map<String, Object> toArticleView(ExploreArticleView data) {
         return articleBase(data);
+    }
+
+    /**
+     * 文章引用明细视图（MKT-CMS-DSN-CR-011 §24.1.1）
+     *
+     * @param data 引用明细
+     * @return 响应视图
+     */
+    public static Map<String, Object> toArticleReferencesView(ExploreArticleReferenceView data) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("articleId", data.getArticleId());
+        view.put("publishState", data.getPublishState());
+        view.put("deletable", data.isDeletable());
+        view.put("referenceCount", data.getReferenceCount());
+        List<Map<String, Object>> references = new ArrayList<>();
+        for (ExploreArticleReference reference : data.getReferences()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("sourceType", reference.getSourceType() == null
+                    ? null : reference.getSourceType().name());
+            item.put("channelCode", reference.getChannelCode());
+            item.put("channelName", reference.getChannelName());
+            item.put("pageId", reference.getPageId());
+            item.put("pageVersion", reference.getPageVersion());
+            item.put("pageStatus", reference.getPageStatus());
+            item.put("current", reference.isCurrent());
+            item.put("draft", reference.isDraft());
+            item.put("componentType", reference.getComponentType());
+            item.put("componentId", reference.getComponentId());
+            item.put("itemId", reference.getItemId());
+            item.put("sortNo", reference.getSortNo());
+            item.put("cardId", reference.getCardId());
+            item.put("cardName", reference.getCardName());
+            item.put("cardRevisionId", reference.getCardRevisionId());
+            item.put("revisionNo", reference.getRevisionNo());
+            item.put("cardCurrent", reference.isCardCurrent());
+            item.put("targetType", reference.getTargetType() == null
+                    ? null : reference.getTargetType().name());
+            references.add(item);
+        }
+        view.put("references", references);
+        return view;
     }
 
     public static Map<String, Object> toCardListView(ExploreCardView data) {
