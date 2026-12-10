@@ -110,13 +110,7 @@ public class ActivityRepositoryImpl implements ActivityRepository {
 
     @Override
     public List<ActivityRevision> searchVisible(ActivityPhase phase, Instant now) {
-        QueryWrapper<ActivityRevisionPo> wrapper = new QueryWrapper<>();
-        wrapper.eq("revision_status", ExploreRevisionStatus.PUBLISHED.name())
-                .gt("end_at", now)
-                .apply("EXISTS (SELECT 1 FROM cms_activity a"
-                        + " WHERE a.activity_id = cms_activity_revision.activity_id"
-                        + " AND a.status = {0} AND a.current_revision_id = cms_activity_revision.revision_id)",
-                        ExploreContentStatus.PUBLISHED.name());
+        QueryWrapper<ActivityRevisionPo> wrapper = visibleWrapper(now);
         if (phase == ActivityPhase.UPCOMING) {
             wrapper.gt("start_at", now);
         } else if (phase == ActivityPhase.ONGOING) {
@@ -127,6 +121,41 @@ public class ActivityRepositoryImpl implements ActivityRepository {
         }
         wrapper.orderByAsc("start_at").orderByAsc("activity_id");
         return ExplorePageList.map(revisionMapper.selectList(wrapper), ActivityConverter::toDomain);
+    }
+
+    @Override
+    public long countVisible(Instant now) {
+        Long total = revisionMapper.selectCount(visibleWrapper(now));
+        return total == null ? 0L : total;
+    }
+
+    @Override
+    public List<ActivityRevision> findVisiblePage(Instant now, long offset, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        QueryWrapper<ActivityRevisionPo> wrapper = visibleWrapper(now)
+                .orderByAsc("start_at")
+                .orderByAsc("activity_id")
+                .last("LIMIT " + limit + " OFFSET " + Math.max(offset, 0L));
+        return ExplorePageList.map(revisionMapper.selectList(wrapper), ActivityConverter::toDomain);
+    }
+
+    /**
+     * 手机端可见条件：修订已发布、未结束，且根实体已发布且当前指针指向该修订
+     *
+     * @param now 服务端当前时间
+     * @return 查询条件
+     */
+    private QueryWrapper<ActivityRevisionPo> visibleWrapper(Instant now) {
+        QueryWrapper<ActivityRevisionPo> wrapper = new QueryWrapper<>();
+        wrapper.eq("revision_status", ExploreRevisionStatus.PUBLISHED.name())
+                .gt("end_at", now)
+                .apply("EXISTS (SELECT 1 FROM cms_activity a"
+                        + " WHERE a.activity_id = cms_activity_revision.activity_id"
+                        + " AND a.status = {0} AND a.current_revision_id = cms_activity_revision.revision_id)",
+                        ExploreContentStatus.PUBLISHED.name());
+        return wrapper;
     }
 
     @Override

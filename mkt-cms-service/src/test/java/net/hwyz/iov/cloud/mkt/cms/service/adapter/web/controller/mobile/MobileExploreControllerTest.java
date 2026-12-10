@@ -186,6 +186,64 @@ class MobileExploreControllerTest {
                 .andExpect(jsonPath("$.code").value(105009));
     }
 
+    @Test
+    @DisplayName("含活动列表组件的页面不返回 ETag 且忽略 If-None-Match，始终 200")
+    void 活动列表页面禁用条件请求() throws Exception {
+        ExplorePageView view = ExplorePageView.builder()
+                .channelCode("RECOMMEND")
+                .channelName("推荐")
+                .releaseId("er_01")
+                .components(List.of(ExploreComponentView.builder()
+                        .type("ACTIVITY_FEED")
+                        .componentId("ecp_activity")
+                        .sortNo(50)
+                        .config(Map.of("style", "ADAPTIVE_GRID", "columns", 4, "maxItems", 10))
+                        .items(List.of())
+                        .emitHasMore(true)
+                        .total(0L)
+                        .page(0)
+                        .size(10)
+                        .build()))
+                .build();
+        when(mobileQueryAppService.currentPage("RECOMMEND", 10)).thenReturn(view);
+
+        mockMvc.perform(get("/api/mobile/explore/v1/pages/current")
+                        .param("channelCode", "RECOMMEND")
+                        .param("pageSize", "10")
+                        .header("If-None-Match", "\"er_01\""))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(jsonPath("$.data.components[0].type").value("ACTIVITY_FEED"))
+                .andExpect(jsonPath("$.data.components[0].total").value(0))
+                .andExpect(jsonPath("$.data.components[0].hasMore").value(false));
+    }
+
+    @Test
+    @DisplayName("活动列表翻页端点委派到对应服务方法")
+    void 活动列表翻页端点契约() throws Exception {
+        when(mobileQueryAppService.activityFeed("RECOMMEND", "ecp_activity", "er_01", 1, 10))
+                .thenReturn(Map.of("releaseId", "er_01", "componentId", "ecp_activity",
+                        "items", List.of(), "total", 23L, "page", 1, "size", 10, "hasMore", true));
+
+        mockMvc.perform(get("/api/mobile/explore/v1/activity-feed")
+                        .param("channelCode", "RECOMMEND")
+                        .param("componentId", "ecp_activity")
+                        .param("releaseId", "er_01")
+                        .param("page", "1")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.componentId").value("ecp_activity"))
+                .andExpect(jsonPath("$.data.total").value(23))
+                .andExpect(jsonPath("$.data.hasMore").value(true));
+
+        mockMvc.perform(get("/api/mobile/explore/v1/activity-feed")
+                        .param("channelCode", "RECOMMEND")
+                        .param("releaseId", "er_01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(105009));
+    }
+
     private static final class MappingJackson2MessageConverter extends MappingJackson2HttpMessageConverter {
         private MappingJackson2MessageConverter() {
             super(JsonTestSupport.objectMapper());

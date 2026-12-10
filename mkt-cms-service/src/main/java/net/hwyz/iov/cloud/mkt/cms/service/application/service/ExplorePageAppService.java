@@ -61,6 +61,7 @@ public class ExplorePageAppService {
     private final ExploreOperationRepository operationRepository;
     private final ExplorePageContentService contentService;
     private final ExploreCommunityComponentService communityComponentService;
+    private final ExploreActivityFeedService activityFeedService;
     private final Clock clock;
 
     /**
@@ -146,6 +147,11 @@ public class ExplorePageAppService {
             if (data.getComponent().getComponentType().community()) {
                 components.add(communityComponentService.firstScreen(data.getComponent(),
                         page.getPageId(), communityPageSize));
+                continue;
+            }
+            if (data.getComponent().getComponentType().activityFeed()) {
+                // MKT-CMS-DSN-CR-009 §22.4 / D-028-1：活动列表零条目，预览与首页同构、读取时实时拉取
+                components.add(activityFeedService.firstScreen(data.getComponent()));
                 continue;
             }
             components.add(ExploreComponentView.builder()
@@ -335,9 +341,9 @@ public class ExplorePageAppService {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
-        if (componentType.community()) {
+        if (componentType.zeroItem()) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                    "社区组件不引用内容条目，items 必须为空");
+                    componentType.name() + " 组件为动态零条目组件，items 必须为空");
         }
         if (items.size() > MAX_ITEMS_PER_COMPONENT) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
@@ -436,7 +442,47 @@ public class ExplorePageAppService {
         if (type == ExploreComponentType.COMMUNITY_GROUP) {
             normalizeCommunityGroupConfig(config);
         }
+        if (type == ExploreComponentType.ACTIVITY_FEED) {
+            normalizeActivityFeedConfig(config);
+        }
         return config;
+    }
+
+    /**
+     * 活动列表受控配置（MKT-CMS-DSN-CR-009 §22.3 / D-028）：title 可选，
+     * style=ADAPTIVE_GRID|HORIZONTAL_SCROLL|IMAGE_TEXT_LIST（缺省 ADAPTIVE_GRID），
+     * columns=2/3/4 仅网格样式生效，maxItems 正整数缺省 10 上限 20；非法值不静默纠正，直接 105009。
+     *
+     * @param config 配置
+     */
+    private void normalizeActivityFeedConfig(Map<String, Object> config) {
+        config.remove("intervalSeconds");
+        config.remove("sort");
+        config.remove("groupType");
+        String style = config.get("style") == null ? "ADAPTIVE_GRID"
+                : String.valueOf(config.get("style")).trim().toUpperCase(java.util.Locale.ROOT);
+        if (!ExploreActivityFeedService.STYLES.contains(style)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "不支持的活动列表展示样式: " + config.get("style"));
+        }
+        config.put("style", style);
+        if ("ADAPTIVE_GRID".equals(style)) {
+            int columns = configInt(config.get("columns"), 4, "活动列表网格列数");
+            if (columns < 2 || columns > 4) {
+                throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                        "活动列表网格列数仅支持 2/3/4");
+            }
+            config.put("columns", columns);
+        } else {
+            config.remove("columns");
+        }
+        int maxItems = configInt(config.get("maxItems"), ExploreActivityFeedService.MAX_ITEMS_DEFAULT,
+                "活动列表首屏条数");
+        if (maxItems <= 0 || maxItems > ExploreActivityFeedService.MAX_ITEMS_MAX) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
+                    "活动列表首屏条数必须为正整数且不超过 " + ExploreActivityFeedService.MAX_ITEMS_MAX);
+        }
+        config.put("maxItems", maxItems);
     }
 
     /**
@@ -504,6 +550,8 @@ public class ExplorePageAppService {
             case ARTICLE_FEED -> ExploreItemType.ARTICLE;
             case COMMUNITY_FEED, COMMUNITY_GROUP -> throw new ExploreException(
                     ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "社区组件不引用内容条目");
+            case ACTIVITY_FEED -> throw new ExploreException(
+                    ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "活动列表组件不引用内容条目");
         };
     }
 

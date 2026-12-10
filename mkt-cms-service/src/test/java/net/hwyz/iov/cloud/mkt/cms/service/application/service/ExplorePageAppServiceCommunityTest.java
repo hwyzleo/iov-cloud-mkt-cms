@@ -59,13 +59,16 @@ class ExplorePageAppServiceCommunityTest {
     private ExplorePageContentService contentService;
     @Mock
     private ExploreCommunityComponentService communityComponentService;
+    @Mock
+    private ExploreActivityFeedService activityFeedService;
 
     private ExplorePageAppService service;
 
     @BeforeEach
     void setUp() {
         service = new ExplorePageAppService(pageRepository, channelRepository, operationRepository,
-                contentService, communityComponentService, Clock.fixed(NOW, ZoneOffset.UTC));
+                contentService, communityComponentService, activityFeedService,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test

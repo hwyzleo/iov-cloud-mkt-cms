@@ -58,8 +58,9 @@ public class MobileExploreController {
             @RequestParam(value = "pageSize", required = false) Integer pageSize,
             @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
         ExplorePageView page = mobileQueryAppService.currentPage(channelCode, pageSize);
-        if (hasCommunityComponent(page)) {
+        if (hasDynamicComponent(page)) {
             // MKT-CMS-DSN-CR-007 §20.4：社区内容实时变化，含社区组件的页面禁用条件请求，始终 200
+            // MKT-CMS-DSN-CR-009 §22.5：活动列表实时变化（时间状态随时变化），同样不可用 ETag/304 短路
             return ResponseEntity.ok()
                     .header("Cache-Control", NO_CACHE)
                     .body(ApiResponse.ok(page.toView()));
@@ -78,18 +79,40 @@ public class MobileExploreController {
     }
 
     /**
-     * 当前页响应是否包含社区动态组件
+     * 当前页响应是否包含实时动态组件（社区 / 活动列表），此类页面不得用 releaseId 派生 ETag/304
      *
      * @param page 页面视图
-     * @return 是否包含社区组件
+     * @return 是否包含动态组件
      */
-    private boolean hasCommunityComponent(ExplorePageView page) {
+    private boolean hasDynamicComponent(ExplorePageView page) {
         if (page.getComponents() == null) {
             return false;
         }
         return page.getComponents().stream()
                 .anyMatch(component -> component.getType() != null
-                        && component.getType().startsWith("COMMUNITY_"));
+                        && (component.getType().startsWith("COMMUNITY_")
+                        || "ACTIVITY_FEED".equals(component.getType())));
+    }
+
+    /**
+     * 活动列表翻页（MKT-CMS-DSN-CR-009 §22.4，页码物理分页）
+     *
+     * @param channelCode 频道编码
+     * @param componentId 首页返回的活动列表组件标识
+     * @param releaseId   首页返回的发布版本
+     * @param page        页码（从 0 开始）
+     * @param size        页大小
+     * @return 翻页结果
+     */
+    @GetMapping("/activity-feed")
+    public ApiResponse<Map<String, Object>> activityFeed(
+            @RequestParam("channelCode") String channelCode,
+            @RequestParam("componentId") String componentId,
+            @RequestParam("releaseId") String releaseId,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        return ApiResponse.ok(mobileQueryAppService.activityFeed(
+                channelCode, componentId, releaseId, page, size));
     }
 
     /**

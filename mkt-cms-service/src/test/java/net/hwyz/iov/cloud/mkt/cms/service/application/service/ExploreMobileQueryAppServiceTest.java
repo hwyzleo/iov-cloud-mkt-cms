@@ -76,6 +76,8 @@ class ExploreMobileQueryAppServiceTest {
     @Mock
     private ExploreCommunityComponentService communityComponentService;
     @Mock
+    private ExploreActivityFeedService activityFeedService;
+    @Mock
     private ExploreCursorCodec cursorCodec;
 
     private ExploreMobileQueryAppService mobileQueryAppService;
@@ -84,7 +86,7 @@ class ExploreMobileQueryAppServiceTest {
     void setUp() {
         mobileQueryAppService = new ExploreMobileQueryAppService(channelRepository, pageRepository,
                 articleRepository, cardRepository, contentService, communityComponentService,
-                cursorCodec, new ExploreProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
+                activityFeedService, cursorCodec, new ExploreProperties(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -160,6 +162,70 @@ class ExploreMobileQueryAppServiceTest {
         ExploreException negative = assertThrows(ExploreException.class,
                 () -> mobileQueryAppService.communityGroups("RECOMMEND", "ecp_feed", "er_01", -1, 10));
         assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, negative.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("首页按活动列表组件类型实时装配首屏，与既有组件同构混排")
+    void 首页装配活动列表组件() {
+        stubCurrentPage();
+        when(contentService.load("er_01")).thenReturn(List.of(
+                component("ecp_card", ExploreComponentType.CARD_GRID),
+                component("ecp_activity", ExploreComponentType.ACTIVITY_FEED)));
+        when(activityFeedService.firstScreen(any())).thenReturn(ExploreComponentView.builder()
+                .type("ACTIVITY_FEED")
+                .componentId("ecp_activity")
+                .items(List.of())
+                .emitHasMore(true)
+                .total(0L)
+                .page(0)
+                .size(10)
+                .build());
+
+        ExplorePageView view = mobileQueryAppService.currentPage("RECOMMEND", null);
+
+        assertEquals(2, view.getComponents().size());
+        assertEquals("ACTIVITY_FEED", view.getComponents().get(1).getType());
+        assertFalse(view.getComponents().get(1).isUnavailable());
+        assertEquals(0L, view.getComponents().get(1).getTotal());
+        verify(activityFeedService).firstScreen(any());
+    }
+
+    @Test
+    @DisplayName("活动列表翻页按 componentId 定位并委派，发布版本不符 105017、类型不符与不存在 105009")
+    void 活动列表翻页定位() {
+        stubCurrentPage();
+        when(contentService.load("er_01")).thenReturn(List.of(
+                component("ecp_activity", ExploreComponentType.ACTIVITY_FEED),
+                component("ecp_feed", ExploreComponentType.COMMUNITY_FEED)));
+        when(activityFeedService.feedPage(any(), anyString(), anyInt(), anyInt()))
+                .thenReturn(Map.of("componentId", "ecp_activity", "total", 23L, "page", 1,
+                        "size", 10, "hasMore", true, "items", List.of()));
+
+        Map<String, Object> result = mobileQueryAppService.activityFeed(
+                "RECOMMEND", "ecp_activity", "er_01", 1, 10);
+
+        assertEquals("ecp_activity", result.get("componentId"));
+        assertEquals(23L, result.get("total"));
+        verify(activityFeedService).feedPage(any(), eq("er_01"), eq(1), eq(10));
+
+        ExploreException changed = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.activityFeed("RECOMMEND", "ecp_activity", "er_old", 0, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_RELEASE_CHANGED, changed.getErrorCode());
+
+        ExploreException wrongType = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.activityFeed("RECOMMEND", "ecp_feed", "er_01", 0, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, wrongType.getErrorCode());
+
+        ExploreException missing = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.activityFeed("RECOMMEND", "ecp_unknown", "er_01", 0, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, missing.getErrorCode());
+
+        ExploreException negative = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.activityFeed("RECOMMEND", "ecp_activity", "er_01", -1, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, negative.getErrorCode());
+
+        verify(activityFeedService, org.mockito.Mockito.times(1))
+                .feedPage(any(), anyString(), anyInt(), anyInt());
     }
 
     @Test

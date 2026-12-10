@@ -72,6 +72,12 @@ public class ExploreMetadataAppService {
         constraints.put("communityGroupColumns", List.of(2, 3, 4));
         constraints.put("communityFeedPageSizeDefault", properties.getFeedPageSizeDefault());
         constraints.put("communityFeedPageSizeMax", properties.getFeedPageSizeMax());
+        // 活动列表组件（MKT-CMS-DSN-CR-009 §22.7 / D-028）
+        constraints.put("activityFeedStyles", List.of("ADAPTIVE_GRID", "HORIZONTAL_SCROLL",
+                "IMAGE_TEXT_LIST"));
+        constraints.put("activityFeedColumns", List.of(2, 3, 4));
+        constraints.put("activityFeedMaxItemsDefault", ExploreActivityFeedService.MAX_ITEMS_DEFAULT);
+        constraints.put("activityFeedMaxItemsMax", ExploreActivityFeedService.MAX_ITEMS_MAX);
         constraints.put("itemTimeRule", "endAt 必须晚于 startAt；endAt 不含");
         view.put("constraints", constraints);
         return view;

@@ -8,6 +8,9 @@ import com.baomidou.mybatisplus.autoconfigure.MybatisPlusLanguageDriverAutoConfi
 import net.hwyz.iov.cloud.framework.mysql.config.MyBatisMetaObjectHandler;
 import net.hwyz.iov.cloud.framework.mysql.config.MyBatisPlusConfig;
 import net.hwyz.iov.cloud.mkt.cms.service.CmsApplication;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ActivityCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ActivityPublishCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ActivityView;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreArticleCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreCardCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ExploreContentPublishCmd;
@@ -140,6 +143,8 @@ class ExploreFlowIT {
     private ExploreScheduleTxService scheduleTxService;
     @Autowired
     private ExploreMobileQueryAppService mobileQueryAppService;
+    @Autowired
+    private net.hwyz.iov.cloud.mkt.cms.service.application.service.ActivityAppService activityAppService;
     @MockBean
     private ImageService imageService;
     @MockBean
@@ -156,6 +161,10 @@ class ExploreFlowIT {
 
     @BeforeEach
     void cleanUp() {
+        jdbcTemplate.update("DELETE FROM cms_activity_operation");
+        jdbcTemplate.update("DELETE FROM cms_activity_image");
+        jdbcTemplate.update("DELETE FROM cms_activity_revision");
+        jdbcTemplate.update("DELETE FROM cms_activity");
         jdbcTemplate.update("DELETE FROM cms_explore_page_item");
         jdbcTemplate.update("DELETE FROM cms_explore_page_component");
         jdbcTemplate.update("DELETE FROM cms_explore_page_current");
@@ -1088,6 +1097,162 @@ class ExploreFlowIT {
                         communityFeed.getComponentId(), page.getReleaseId(), null, 10));
         assertEquals(ExploreErrorCode.EXPLORE_TEMPORARILY_UNAVAILABLE, pageFailure.getErrorCode(),
                 "翻页失败必须 105016，不得伪造末页");
+    }
+
+    @Test
+    @DisplayName("AT-041：活动列表组件零条目、首页实时内容、页码物理分页、maxItems 与定位校验")
+    void 活动列表组件编排与读取() {
+        Instant now = Instant.now();
+        String upcoming = publishActivity("未开始活动", now.plusSeconds(3600), now.plusSeconds(7200));
+        String ongoing = publishActivity("进行中活动", now.minusSeconds(600), now.plusSeconds(3600));
+        String ended = publishActivity("已结束活动", now.minusSeconds(7200), now.minusSeconds(3600));
+        String offline = publishActivity("已下线活动", now.minusSeconds(600), now.plusSeconds(3600));
+        // 已下线活动：不得出现在活动列表（INV-036）
+        activityAppService.offline(offline, activityAppService.view(offline).getLockVersion(), OPERATOR);
+
+        ExploreCardView card = publishedCard("页面卡片",
+                List.of(publishedArticle("文章1", "<p>正文1</p>")));
+        savePage(0, List.of(
+                cardComponent(card, "ADAPTIVE_GRID", 10),
+                activityFeedComponent(2, 20)));
+
+        assertEquals(0, jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM cms_explore_page_item i"
+                                + " JOIN cms_explore_page_component c ON c.component_id = i.component_id"
+                                + " WHERE c.component_type = 'ACTIVITY_FEED'",
+                        Integer.class),
+                "活动列表组件必须零条目（INV-034）");
+
+        when(interactionService.counts(eq("ACTIVITY"), any()))
+                .thenReturn(List.of(new net.hwyz.iov.cloud.mkt.comm.api.vo.response.InteractionCountResponse(
+                        ongoing, 9L, 4L)));
+
+        publishPage("req-activity-feed-1", null, "IMMEDIATE", null, null);
+        ExplorePageView page = mobileQueryAppService.currentPage(CHANNEL, 10);
+        assertEquals(2, page.getComponents().size(), "活动列表与卡片组件可同页混排");
+
+        ExploreComponentView activity = page.getComponents().stream()
+                .filter(component -> "ACTIVITY_FEED".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals(2, activity.getItems().size(), "首屏受 maxItems 约束");
+        assertEquals(2L, activity.getTotal().longValue(), "total 为实时未结束活动数（含未开始）");
+        assertFalse(activity.isHasMore(), "首屏条数等于 total 时无更多");
+        assertFalse(activity.isUnavailable(), "列表数据源为 CMS 自身，无组件级降级");
+        List<String> activityIds = activity.getItems().stream()
+                .map(item -> String.valueOf(item.get("activityId"))).toList();
+        assertTrue(activityIds.contains(upcoming), "未开始活动必须出现");
+        assertTrue(activityIds.contains(ongoing), "进行中活动必须出现");
+        assertFalse(activityIds.contains(ended), "已结束活动不得出现（INV-036）");
+        assertFalse(activityIds.contains(offline), "已下线活动不得出现");
+        assertEquals(ongoing, activityIds.get(0), "按 startAt ASC 稳定排序（进行中在前）");
+        assertEquals(upcoming, activityIds.get(1), "按 startAt ASC 稳定排序（未开始在后）");
+
+        Map<String, Object> ongoingItem = activity.getItems().get(0);
+        assertEquals("ONGOING", ongoingItem.get("phase"));
+        assertEquals(9L, ongoingItem.get("likeCount"));
+        assertEquals(4L, ongoingItem.get("commentCount"));
+        assertEquals(false, ongoingItem.get("interactionsUnavailable"));
+        assertNotNull(((Map<?, ?>) ongoingItem.get("cover")).get("url"));
+        assertEquals("ACTIVITY", ((Map<?, ?>) ongoingItem.get("target")).get("type"));
+        assertEquals(ongoing, ((Map<?, ?>) ongoingItem.get("target")).get("activityId"));
+
+        Map<String, Object> upcomingItem = activity.getItems().get(1);
+        assertEquals("UPCOMING", upcomingItem.get("phase"));
+        assertNotNull(upcomingItem.get("startAt"));
+        assertNotNull(upcomingItem.get("endAt"));
+        assertEquals("上海", upcomingItem.get("regionText"));
+
+        Map<String, Object> firstPage = mobileQueryAppService.activityFeed(CHANNEL,
+                activity.getComponentId(), page.getReleaseId(), 0, 1);
+        assertEquals(2L, firstPage.get("total"));
+        assertEquals(1, ((List<?>) firstPage.get("items")).size());
+        assertEquals(Boolean.TRUE, firstPage.get("hasMore"));
+        Map<String, Object> secondPage = mobileQueryAppService.activityFeed(CHANNEL,
+                activity.getComponentId(), page.getReleaseId(), 1, 1);
+        assertEquals(Boolean.FALSE, secondPage.get("hasMore"));
+        assertEquals(upcoming, ((List<Map<String, Object>>) secondPage.get("items"))
+                .get(0).get("activityId"));
+
+        ExploreException wrongType = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.activityFeed(CHANNEL,
+                        page.getComponents().get(0).getComponentId(), page.getReleaseId(), 0, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, wrongType.getErrorCode());
+
+        ExploreException releaseChanged = assertThrows(ExploreException.class,
+                () -> mobileQueryAppService.activityFeed(CHANNEL, activity.getComponentId(),
+                        "er_old", 0, 10));
+        assertEquals(ExploreErrorCode.EXPLORE_RELEASE_CHANGED, releaseChanged.getErrorCode());
+
+        // 实时生效：下线活动不再需要重新发布页面
+        activityAppService.offline(ongoing,
+                activityAppService.view(ongoing).getLockVersion(), OPERATOR);
+        ExplorePageView refreshed = mobileQueryAppService.currentPage(CHANNEL, 10);
+        ExploreComponentView refreshedActivity = refreshed.getComponents().stream()
+                .filter(component -> "ACTIVITY_FEED".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals(1L, refreshedActivity.getTotal().longValue(), "下线后实时生效，无需重新发布页面（INV-035）");
+        assertFalse(refreshedActivity.isHasMore());
+
+        // 计数不可用降级：仍返回完整内容，计数为 null 且显式标记
+        when(interactionService.counts(eq("ACTIVITY"), any()))
+                .thenThrow(new IllegalStateException("mkt-comm down"));
+        ExploreComponentView degraded = mobileQueryAppService.currentPage(CHANNEL, 10).getComponents()
+                .stream().filter(component -> "ACTIVITY_FEED".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals(1, degraded.getItems().size());
+        assertNull(degraded.getItems().get(0).get("likeCount"));
+        assertEquals(true, degraded.getItems().get(0).get("interactionsUnavailable"));
+        assertFalse(degraded.isUnavailable());
+
+        // 真实空列表：不标记 unavailable，hasMore=false
+        activityAppService.offline(upcoming,
+                activityAppService.view(upcoming).getLockVersion(), OPERATOR);
+        ExploreComponentView empty = mobileQueryAppService.currentPage(CHANNEL, 10).getComponents()
+                .stream().filter(component -> "ACTIVITY_FEED".equals(component.getType()))
+                .findFirst().orElseThrow();
+        assertEquals(List.of(), empty.getItems());
+        assertEquals(0L, empty.getTotal().longValue());
+        assertFalse(empty.isHasMore());
+        assertFalse(empty.isUnavailable());
+        assertEquals(false, empty.toView().get("hasMore"));
+    }
+
+    private ExplorePageSaveCmd.Component activityFeedComponent(int maxItems, int sortNo) {
+        Map<String, Object> config = new java.util.LinkedHashMap<>();
+        config.put("style", "ADAPTIVE_GRID");
+        config.put("columns", 4);
+        config.put("maxItems", maxItems);
+        config.put("title", "活动");
+        return ExplorePageSaveCmd.Component.builder()
+                .type(ExploreComponentType.ACTIVITY_FEED.name())
+                .sortNo(sortNo)
+                .config(config)
+                .items(List.of())
+                .build();
+    }
+
+    private String publishActivity(String title, Instant startAt, Instant endAt) {
+        ActivityCmd cmd = ActivityCmd.builder()
+                .title(title)
+                .summary(title + "摘要")
+                .regionText("上海")
+                .startAt(startAt)
+                .endAt(endAt)
+                .commentable(true)
+                .likeable(true)
+                .body("<p>正文</p>")
+                .images(List.of(ExploreImage.builder().url("https://assets.example/activity.png")
+                        .width(1200).height(600).mime("image/png").size(1024L).build()))
+                .operator(OPERATOR)
+                .build();
+        ActivityView draft = activityAppService.create(cmd);
+        ActivityView published = activityAppService.publish(ActivityPublishCmd.builder()
+                .activityId(draft.getActivityId())
+                .requestId("req-" + draft.getActivityId())
+                .lockVersion(draft.getLockVersion())
+                .operator(OPERATOR)
+                .build());
+        return published.getActivityId();
     }
 
     private ExplorePageSaveCmd.Component communityFeedComponent(String sort, int sortNo) {

@@ -32,6 +32,11 @@ public class ExploreComponentView {
 
     private boolean hasMore;
 
+    /**
+     * 是否总是输出 hasMore（活动列表组件：空列表也需显式输出 hasMore=false，MKT-CMS-DSN-CR-009 AC-117）
+     */
+    private boolean emitHasMore;
+
     private String nextCursor;
 
     /**
@@ -63,9 +68,11 @@ public class ExploreComponentView {
             view.putAll(config);
         }
         view.put("items", items);
-        if (hasMore) {
-            view.put("hasMore", true);
-            view.put("nextCursor", nextCursor);
+        if (hasMore || emitHasMore) {
+            view.put("hasMore", hasMore);
+            if (nextCursor != null) {
+                view.put("nextCursor", nextCursor);
+            }
         }
         if (unavailable) {
             view.put("unavailable", true);

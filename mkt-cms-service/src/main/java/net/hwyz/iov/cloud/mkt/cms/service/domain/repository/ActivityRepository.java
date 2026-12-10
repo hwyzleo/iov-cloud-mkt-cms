@@ -54,6 +54,27 @@ public interface ActivityRepository {
     List<ActivityRevision> searchVisible(ActivityPhase phase, Instant now);
 
     /**
+     * 手机端列表总数：仅已发布、当前修订未下线且未结束（含未开始）
+     * <p>
+     * MKT-CMS-DSN-CR-009 §22.4 / D-028-3：活动列表组件使用页码物理分页，
+     * 总数与分页均下推到 SQL（不得内存分页或全量拉取）。
+     *
+     * @param now 服务端当前时间
+     * @return 总数
+     */
+    long countVisible(Instant now);
+
+    /**
+     * 手机端列表物理分页：仅已发布、当前修订未下线且未结束，按 startAt ASC + activityId ASC 稳定排序
+     *
+     * @param now    服务端当前时间
+     * @param offset 偏移量（从 0 开始）
+     * @param limit  本页条数
+     * @return 当前发布修订列表（本页）
+     */
+    List<ActivityRevision> findVisiblePage(Instant now, long offset, int limit);
+
+    /**
      * 创建根实体
      *
      * @param activity 活动
@@ -107,6 +128,8 @@ public interface ActivityRepository {
      * @return 修订标识 → 修订
      */
     Map<String, ActivityRevision> findRevisions(Collection<String> revisionIds);
+
+    /**
 
     /**
      * 最新修订（任意状态）

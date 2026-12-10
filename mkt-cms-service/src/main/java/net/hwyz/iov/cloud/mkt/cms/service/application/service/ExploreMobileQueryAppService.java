@@ -66,6 +66,7 @@ public class ExploreMobileQueryAppService {
     private final ExploreCardRepository cardRepository;
     private final ExplorePageContentService contentService;
     private final ExploreCommunityComponentService communityComponentService;
+    private final ExploreActivityFeedService activityFeedService;
     private final ExploreCursorCodec cursorCodec;
     private final ExploreProperties properties;
     private final Clock clock;
@@ -100,6 +101,9 @@ public class ExploreMobileQueryAppService {
             if (type.community()) {
                 components.add(communityComponentService.firstScreen(data.getComponent(),
                         page.getPageId(), size));
+            } else if (type.activityFeed()) {
+                // MKT-CMS-DSN-CR-009 §22.4 / D-028-1：活动列表零条目，读取时实时查询（受 maxItems 约束）
+                components.add(activityFeedService.firstScreen(data.getComponent()));
             } else if (type == ExploreComponentType.ARTICLE_FEED) {
                 components.add(buildFeedComponent(data, size, now));
             } else {
@@ -243,21 +247,72 @@ public class ExploreMobileQueryAppService {
 
     private ExplorePageComponent requireCommunityComponent(String pageId, String componentId,
                                                            ExploreComponentType expected) {
+        return requireDynamicComponent(pageId, componentId, expected, "社区");
+    }
+
+    /**
+     * 活动列表翻页（MKT-CMS-DSN-CR-009 §22.4 / D-028-3）
+     * <p>
+     * 校验顺序：频道与当前页面（105011）→ 发布版本（105017）→ 发布版本内组件定位与类型（105009）；
+     * 页码物理分页，复用活动列表「PUBLISHED 且未结束，startAt ASC + activityId ASC」语义。
+     *
+     * @param channelCode 频道编码
+     * @param componentId 首页返回的活动列表组件标识
+     * @param releaseId   首页返回的发布版本
+     * @param page        页码（从 0 开始）
+     * @param size        页大小
+     * @return 翻页视图
+     */
+    public Map<String, Object> activityFeed(String channelCode, String componentId, String releaseId,
+                                            Integer page, Integer size) {
+        Instant now = Instant.now(clock);
+        int pageSize = normalizePageSize(size);
+        int pageNo = normalizePageNo(page);
+        requireMobileChannel(channelCode);
+        ExplorePage current = requireCurrentPage(channelCode, now);
+        if (!current.getPageId().equals(releaseId)) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_RELEASE_CHANGED,
+                    "发布版本已变化，请刷新探索页首页");
+        }
+        ExplorePageComponent component = requireDynamicComponent(current.getPageId(), componentId,
+                ExploreComponentType.ACTIVITY_FEED, "活动列表");
+        return activityFeedService.feedPage(component, releaseId, pageNo, pageSize);
+    }
+
+    private int normalizePageNo(Integer page) {
+        int pageNo = page == null ? 0 : page;
+        if (pageNo < 0) {
+            throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT, "page 不得为负");
+        }
+        return pageNo;
+    }
+
+    /**
+     * 在当前发布版本内按 componentId 定位零条目动态组件并校验类型
+     *
+     * @param pageId      发布版本（页面）标识
+     * @param componentId 组件标识
+     * @param expected    期望组件类型
+     * @param label       日志与错误文案标签
+     * @return 组件
+     */
+    private ExplorePageComponent requireDynamicComponent(String pageId, String componentId,
+                                                         ExploreComponentType expected, String label) {
         if (!StringUtils.hasText(componentId)) {
             throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                    "缺少社区组件标识");
+                    "缺少" + label + "组件标识");
         }
         for (ExploreComponentData data : contentService.load(pageId)) {
             if (componentId.equals(data.getComponent().getComponentId())) {
                 if (data.getComponent().getComponentType() != expected) {
                     throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                            "社区组件类型不匹配: " + componentId);
+                            label + "组件类型不匹配: " + componentId);
                 }
                 return data.getComponent();
             }
         }
         throw new ExploreException(ExploreErrorCode.EXPLORE_INVALID_ARGUMENT,
-                "社区组件不存在或不属于当前发布版本");
+                label + "组件不存在或不属于当前发布版本");
     }
 
     /**

@@ -52,4 +52,26 @@ class ExploreMetadataAppServiceTest {
         assertEquals(10, constraints.get("communityFeedPageSizeDefault"));
         assertEquals(20, constraints.get("communityFeedPageSizeMax"));
     }
+
+    @Test
+    @DisplayName("下发活动列表组件类型与受控配置约束（MKT-CMS-DSN-CR-009 §22.7）")
+    @SuppressWarnings("unchecked")
+    void 活动列表元数据() {
+        Map<String, Object> metadata = service.metadata();
+
+        List<String> componentTypes = (List<String>) metadata.get("componentTypes");
+        assertTrue(componentTypes.contains("ACTIVITY_FEED"));
+        assertEquals(List.of("CARD_GRID", "ARTICLE_FEED", "COMMUNITY_FEED", "COMMUNITY_GROUP",
+                "ACTIVITY_FEED"), componentTypes);
+
+        List<String> configurable = (List<String>) metadata.get("configurableTargetTypes");
+        assertTrue(configurable.contains("ACTIVITY"));
+
+        Map<String, Object> constraints = (Map<String, Object>) metadata.get("constraints");
+        assertEquals(List.of("ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST"),
+                constraints.get("activityFeedStyles"));
+        assertEquals(List.of(2, 3, 4), constraints.get("activityFeedColumns"));
+        assertEquals(10, constraints.get("activityFeedMaxItemsDefault"));
+        assertEquals(20, constraints.get("activityFeedMaxItemsMax"));
+    }
 }
