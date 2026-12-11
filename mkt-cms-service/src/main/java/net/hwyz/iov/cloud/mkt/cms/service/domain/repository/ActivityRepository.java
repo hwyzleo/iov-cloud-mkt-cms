@@ -75,6 +75,30 @@ public interface ActivityRepository {
     List<ActivityRevision> findVisiblePage(Instant now, long offset, int limit);
 
     /**
+     * 聚合搜索活动域总数：仅已发布、当前修订未下线且未结束，标题或地区模糊命中
+     * <p>
+     * MKT-CMS-DSN-CR-011 §25.1.3 / D-031-6：搜索条件全部下推到 SQL，
+     * 不得内存过滤或全量拉取。
+     *
+     * @param keyword 关键词（已由应用层 trim 并校验长度）
+     * @param now     服务端当前时间
+     * @return 命中总数
+     */
+    long countSearchVisible(String keyword, Instant now);
+
+    /**
+     * 聚合搜索活动域物理分页：仅已发布、当前修订未下线且未结束，
+     * 标题或地区模糊命中，按 startAt ASC + activityId ASC 稳定排序
+     *
+     * @param keyword 关键词（已由应用层 trim 并校验长度）
+     * @param now     服务端当前时间
+     * @param offset  偏移量（从 0 开始）
+     * @param limit   本页条数
+     * @return 当前发布修订列表（本页）
+     */
+    List<ActivityRevision> findSearchVisiblePage(String keyword, Instant now, long offset, int limit);
+
+    /**
      * 创建根实体
      *
      * @param activity 活动

@@ -111,6 +111,11 @@ class ExploreChannelLifecycleIT {
     @MockBean
     private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway communityGateway;
 
+    @MockBean
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunitySearchGateway communitySearchGateway;
+    @MockBean
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreUserSearchGateway userSearchGateway;
+
     @BeforeEach
     void cleanUp() {
         jdbcTemplate.update("DELETE FROM cms_explore_page_item");

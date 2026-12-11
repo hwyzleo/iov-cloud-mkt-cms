@@ -141,6 +141,37 @@ public class ActivityRepositoryImpl implements ActivityRepository {
         return ExplorePageList.map(revisionMapper.selectList(wrapper), ActivityConverter::toDomain);
     }
 
+    @Override
+    public long countSearchVisible(String keyword, Instant now) {
+        Long total = revisionMapper.selectCount(searchVisibleWrapper(keyword, now));
+        return total == null ? 0L : total;
+    }
+
+    @Override
+    public List<ActivityRevision> findSearchVisiblePage(String keyword, Instant now, long offset, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        QueryWrapper<ActivityRevisionPo> wrapper = searchVisibleWrapper(keyword, now)
+                .orderByAsc("start_at")
+                .orderByAsc("activity_id")
+                .last("LIMIT " + limit + " OFFSET " + Math.max(offset, 0L));
+        return ExplorePageList.map(revisionMapper.selectList(wrapper), ActivityConverter::toDomain);
+    }
+
+    /**
+     * 聚合搜索可见条件：手机端可见条件 + 标题/地区模糊
+     *
+     * @param keyword 关键词
+     * @param now     服务端当前时间
+     * @return 查询条件
+     */
+    private QueryWrapper<ActivityRevisionPo> searchVisibleWrapper(String keyword, Instant now) {
+        QueryWrapper<ActivityRevisionPo> wrapper = visibleWrapper(now);
+        wrapper.and(nested -> nested.like("title", keyword).or().like("region_text", keyword));
+        return wrapper;
+    }
+
     /**
      * 手机端可见条件：修订已发布、未结束，且根实体已发布且当前指针指向该修订
      *

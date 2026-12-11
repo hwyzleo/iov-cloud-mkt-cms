@@ -74,4 +74,44 @@ public class ExploreProperties {
      * 信息流最大页大小
      */
     private int feedPageSizeMax = 20;
+
+    /**
+     * 聚合搜索配置（MKT-CMS-DSN-CR-011 §25.1.3 / D-031-6）
+     */
+    private Search search = new Search();
+
+    /**
+     * 聚合搜索约束与并行装配参数。
+     * <p>
+     * 关键词长度上限与页大小上限是「MySQL LIKE + 不引入 ES」的性能兜底；
+     * 域超时是单域不可用降级的边界，不得无限等待外部服务。
+     */
+    @Data
+    public static class Search {
+
+        /**
+         * 关键词 trim 后最大长度
+         */
+        private int keywordMaxLength = 64;
+
+        /**
+         * 每域缺省页大小
+         */
+        private int pageSizeDefault = 10;
+
+        /**
+         * 每域页大小上限
+         */
+        private int pageSizeMax = 50;
+
+        /**
+         * 单域装配超时（毫秒），超时按该域不可用降级
+         */
+        private long domainTimeoutMs = 1200L;
+
+        /**
+         * 并行装配线程数（三数据源）
+         */
+        private int poolSize = 3;
+    }
 }

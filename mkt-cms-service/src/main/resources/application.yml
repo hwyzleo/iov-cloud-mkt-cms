@@ -29,6 +29,15 @@ spring:
           interactionService:
             connect-timeout: ${CMS_ACTIVITY_INTERACTION_CONNECT_TIMEOUT:300}
             read-timeout: ${CMS_ACTIVITY_INTERACTION_READ_TIMEOUT:500}
+          # 社区聚合搜索客户端（MKT-CMS-DSN-CR-011）：位于探索页搜索主链路上，
+          # 超时/异常由 CommCommunitySearchGatewayImpl 归一为域级 unavailable（整体 200）。
+          communitySearchService:
+            connect-timeout: ${CMS_EXPLORE_SEARCH_COMMUNITY_CONNECT_TIMEOUT:500}
+            read-timeout: ${CMS_EXPLORE_SEARCH_COMMUNITY_READ_TIMEOUT:1000}
+          # 用户聚合搜索客户端（MKT-CMS-DSN-CR-011）：同上，由 CiamUserSearchGatewayImpl 归一。
+          ciamUserService:
+            connect-timeout: ${CMS_EXPLORE_SEARCH_CIAM_CONNECT_TIMEOUT:500}
+            read-timeout: ${CMS_EXPLORE_SEARCH_CIAM_READ_TIMEOUT:1000}
 
 mybatis-plus:
   mapper-locations: classpath*:mappers/*.xml
@@ -63,3 +72,10 @@ cms:
     scheduler-batch-size: ${CMS_EXPLORE_SCHEDULER_BATCH_SIZE:50}
     feed-page-size-default: ${CMS_EXPLORE_FEED_PAGE_SIZE_DEFAULT:10}
     feed-page-size-max: ${CMS_EXPLORE_FEED_PAGE_SIZE_MAX:20}
+    # 聚合搜索（MKT-CMS-DSN-CR-011）：关键词/页大小上限为 LIKE 检索性能兜底，域超时为降级边界。
+    search:
+      keyword-max-length: ${CMS_EXPLORE_SEARCH_KEYWORD_MAX_LENGTH:64}
+      page-size-default: ${CMS_EXPLORE_SEARCH_PAGE_SIZE_DEFAULT:10}
+      page-size-max: ${CMS_EXPLORE_SEARCH_PAGE_SIZE_MAX:50}
+      domain-timeout-ms: ${CMS_EXPLORE_SEARCH_DOMAIN_TIMEOUT_MS:1200}
+      pool-size: ${CMS_EXPLORE_SEARCH_POOL_SIZE:3}

@@ -127,6 +127,11 @@ class AgreementFlowIT {
     @MockBean
     private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway communityGateway;
 
+    @MockBean
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunitySearchGateway communitySearchGateway;
+    @MockBean
+    private net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreUserSearchGateway userSearchGateway;
+
     @Autowired
     private DataSource dataSource;
     @Autowired
