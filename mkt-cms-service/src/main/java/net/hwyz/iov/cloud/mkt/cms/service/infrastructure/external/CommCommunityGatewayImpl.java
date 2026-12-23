@@ -10,6 +10,8 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway;
 import net.hwyz.iov.cloud.mkt.comm.api.service.CommunityFeedService;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityFeedCursorResponse;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePostLocation;
+import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommPostLocationResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityFeedItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupPageResponse;
@@ -113,10 +115,25 @@ public class CommCommunityGatewayImpl implements ExploreCommunityGateway {
                 .images(toImages(item.getImages()))
                 .topics(item.getTopics() == null ? List.of() : new ArrayList<>(item.getTopics()))
                 .groupId(item.getGroupId() == null ? "" : item.getGroupId())
+                .location(toLocation(item.getLocation()))
                 .viewCount(item.getViewCount())
                 .likeCount(item.getLikeCount())
                 .commentCount(item.getCommentCount())
                 .createdAt(item.getCreatedAt())
+                .build();
+    }
+
+    private ExplorePostLocation toLocation(CommPostLocationResponse location) {
+        if (location == null) {
+            return null;
+        }
+        return ExplorePostLocation.builder()
+                .poiId(location.getPoiId())
+                .name(location.getName())
+                .address(location.getAddress())
+                .longitude(location.getLongitude())
+                .latitude(location.getLatitude())
+                .coordType(location.getCoordType())
                 .build();
     }
 

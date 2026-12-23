@@ -274,6 +274,7 @@ public class ExploreCommunityComponentService {
         view.put("imageLayout", ExploreImageLayout.of(images.size()));
         view.put("topics", post.getTopics() == null ? List.of() : post.getTopics());
         view.put("groupId", post.getGroupId());
+        view.put("location", locationView(post.getLocation()));
         view.put("viewCount", post.getViewCount());
         view.put("likeCount", post.getLikeCount());
         view.put("commentCount", post.getCommentCount());
@@ -311,6 +312,20 @@ public class ExploreCommunityComponentService {
                 .refId(groupId)
                 .build()
                 .toView();
+    }
+
+    private Map<String, Object> locationView(net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePostLocation location) {
+        if (location == null) {
+            return null;
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("poiId", location.getPoiId());
+        view.put("name", location.getName());
+        view.put("address", location.getAddress());
+        view.put("longitude", location.getLongitude());
+        view.put("latitude", location.getLatitude());
+        view.put("coordType", location.getCoordType());
+        return view;
     }
 
     private Map<String, Object> imageView(ExploreImage image) {

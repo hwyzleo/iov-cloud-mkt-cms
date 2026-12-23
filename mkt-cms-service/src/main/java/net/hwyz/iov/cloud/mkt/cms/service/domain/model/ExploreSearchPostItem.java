@@ -39,6 +39,11 @@ public class ExploreSearchPostItem {
 
     private final String groupId;
 
+    /**
+     * 地点（可空；未定位为 {@code null}，MKT-COMM-DSN-CR-011）
+     */
+    private final ExplorePostLocation location;
+
     private final long viewCount;
 
     private final long likeCount;

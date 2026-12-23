@@ -51,6 +51,11 @@ public class ExploreCommunityPost {
      */
     private String groupId;
 
+    /**
+     * 地点（可空；未定位为 {@code null}，MKT-COMM-DSN-CR-011）
+     */
+    private ExplorePostLocation location;
+
     private long viewCount;
 
     private long likeCount;

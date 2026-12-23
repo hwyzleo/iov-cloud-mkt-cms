@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchCommunityResult;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchGroupItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePostLocation;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPostItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchTopicItem;
@@ -12,6 +13,7 @@ import net.hwyz.iov.cloud.mkt.comm.api.service.CommunitySearchService;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupPageResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityPostSearchPageResponse;
+import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommPostLocationResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunitySearchPostItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunitySearchResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunitySearchTopicItemResponse;
@@ -138,10 +140,25 @@ public class CommCommunitySearchGatewayImpl implements ExploreCommunitySearchGat
                 .images(texts(item.getImages()))
                 .topics(texts(item.getTopics()))
                 .groupId(item.getGroupId() == null ? "" : item.getGroupId())
+                .location(toLocation(item.getLocation()))
                 .viewCount(item.getViewCount())
                 .likeCount(item.getLikeCount())
                 .commentCount(item.getCommentCount())
                 .createdAt(item.getCreatedAt())
+                .build();
+    }
+
+    private ExplorePostLocation toLocation(CommPostLocationResponse location) {
+        if (location == null) {
+            return null;
+        }
+        return ExplorePostLocation.builder()
+                .poiId(location.getPoiId())
+                .name(location.getName())
+                .address(location.getAddress())
+                .longitude(location.getLongitude())
+                .latitude(location.getLatitude())
+                .coordType(location.getCoordType())
                 .build();
     }
 
