@@ -37,6 +37,11 @@ public class ExploreSearchPostItem {
 
     private final List<String> topics;
 
+    /**
+     * 话题引用（原样透传，MKT-CMS-DSN-CR-012 §26.2）
+     */
+    private final List<ExploreTopicRef> topicRefs;
+
     private final String groupId;
 
     /**

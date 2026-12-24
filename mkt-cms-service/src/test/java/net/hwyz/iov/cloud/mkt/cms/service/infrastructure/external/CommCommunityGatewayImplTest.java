@@ -6,6 +6,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityFeedPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityGroupPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityPost;
 import net.hwyz.iov.cloud.mkt.comm.api.service.CommunityFeedService;
+import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommTopicRefResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityFeedCursorResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityFeedItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupItemResponse;
@@ -80,6 +81,48 @@ class CommCommunityGatewayImplTest {
         assertNull(post.getImages().get(0).getWidth());
         assertEquals("", post.getGroupId());
         assertEquals(11, post.getViewCount());
+    }
+
+    @Test
+    @DisplayName("topicRefs 透传：空串 topicId 与 null name 保留、不过滤不改顺序")
+    void 话题引用透传() {
+        when(communityFeedService.listFeed(any(), any(), eq(10)))
+                .thenReturn(CommunityFeedCursorResponse.builder()
+                        .items(List.of(CommunityFeedItemResponse.builder()
+                                .postId("p_01")
+                                .topicRefs(List.of(
+                                        CommTopicRefResponse.builder().topicId("t_02").name("车友").build(),
+                                        CommTopicRefResponse.builder().topicId("").name(null).build(),
+                                        CommTopicRefResponse.builder().topicId("t_01").name(" 原样 ").build()))
+                                .build()))
+                        .hasMore(false)
+                        .build());
+
+        ExploreCommunityPost post = gateway.fetchFeed("latest", null, 10).getItems().get(0);
+
+        assertEquals(3, post.getTopicRefs().size());
+        assertEquals("t_02", post.getTopicRefs().get(0).getTopicId());
+        assertEquals("车友", post.getTopicRefs().get(0).getName());
+        assertEquals("", post.getTopicRefs().get(1).getTopicId());
+        assertNull(post.getTopicRefs().get(1).getName());
+        assertEquals("t_01", post.getTopicRefs().get(2).getTopicId());
+        assertEquals(" 原样 ", post.getTopicRefs().get(2).getName());
+    }
+
+    @Test
+    @DisplayName("topicRefs 上游缺失映射为空列表")
+    void 话题引用缺失() {
+        when(communityFeedService.listFeed(any(), any(), eq(10)))
+                .thenReturn(CommunityFeedCursorResponse.builder()
+                        .items(List.of(CommunityFeedItemResponse.builder()
+                                .postId("p_01")
+                                .build()))
+                        .hasMore(false)
+                        .build());
+
+        ExploreCommunityPost post = gateway.fetchFeed("latest", null, 10).getItems().get(0);
+
+        assertTrue(post.getTopicRefs().isEmpty());
     }
 
     @Test

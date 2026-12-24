@@ -5,6 +5,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.application.service.ExploreSearchAppSe
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPostItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchUserItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
 import net.hwyz.iov.cloud.mkt.cms.service.support.JsonTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,8 +58,11 @@ class MobileExploreSearchControllerTest {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("keyword", "星舰");
         view.put("posts", ExploreSearchPage.of(List.of(ExploreSearchPostItem.builder()
-                .postId("p1").content("内容").images(List.of()).topics(List.of()).groupId("")
-                .viewCount(1L).likeCount(2L).commentCount(3L).build()), 1L, 0, 10));
+                .postId("p1").content("内容").images(List.of()).topics(List.of())
+                .topicRefs(List.of(
+                        ExploreTopicRef.builder().topicId("t1").name("星舰话题").build(),
+                        ExploreTopicRef.builder().topicId("").name(null).build()))
+                .groupId("").viewCount(1L).likeCount(2L).commentCount(3L).build()), 1L, 0, 10));
         view.put("users", ExploreSearchPage.of(List.of(ExploreSearchUserItem.builder()
                 .userId("u1").nickname("昵称").avatarUrl("https://assets.example/u1.png").build()),
                 1L, 0, 10));
@@ -85,6 +89,11 @@ class MobileExploreSearchControllerTest {
                 .andExpect(jsonPath("$.data.posts.hasMore").value(false))
                 .andExpect(jsonPath("$.data.posts.unavailable").value(false))
                 .andExpect(jsonPath("$.data.posts.items[0].postId").value("p1"))
+                .andExpect(jsonPath("$.data.posts.items[0].topicRefs[0].topicId").value("t1"))
+                .andExpect(jsonPath("$.data.posts.items[0].topicRefs[0].name").value("星舰话题"))
+                .andExpect(jsonPath("$.data.posts.items[0].topicRefs[1].topicId").value(""))
+                .andExpect(jsonPath("$.data.posts.items[0].topicRefs[1].name")
+                        .value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.users.items[0].nickname").value("昵称"))
                 .andExpect(jsonPath("$.data.topics.unavailable").value(true))
                 .andExpect(jsonPath("$.data.topics.items").isEmpty())

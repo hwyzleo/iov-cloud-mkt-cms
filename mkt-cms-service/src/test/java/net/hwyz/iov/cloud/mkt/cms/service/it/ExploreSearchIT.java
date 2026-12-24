@@ -22,6 +22,9 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPostItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchTopicItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchUserItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
+import net.hwyz.iov.cloud.mkt.cms.service.support.JsonTestSupport;
+import com.fasterxml.jackson.databind.JsonNode;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ActivityInteractionGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunitySearchGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreUserSearchGateway;
@@ -217,7 +220,11 @@ class ExploreSearchIT {
         when(communitySearchGateway.search(anyString(), any(), anyInt(), anyInt(), anyInt(), anyInt(),
                 anyInt(), anyInt())).thenReturn(ExploreSearchCommunityResult.builder()
                 .posts(ExploreSearchPage.of(List.of(ExploreSearchPostItem.builder()
-                        .postId("post-1").images(List.of()).topics(List.of()).groupId("")
+                        .postId("post-1").images(List.of()).topics(List.of())
+                        .topicRefs(List.of(
+                                ExploreTopicRef.builder().topicId("t_01").name("星舰话题").build(),
+                                ExploreTopicRef.builder().topicId("").name(null).build()))
+                        .groupId("")
                         .build()), 11L, 0, 5))
                 .topics(ExploreSearchPage.of(List.of(ExploreSearchTopicItem.builder()
                         .topicId("topic-1").name("星舰").postCount(3).build()), 1L, 0, 5))
@@ -232,6 +239,21 @@ class ExploreSearchIT {
 
         assertEquals(11L, ((ExploreSearchPage<?>) view.get("posts")).getTotal());
         assertTrue(((ExploreSearchPage<?>) view.get("posts")).isHasMore());
+        ExploreSearchPostItem firstPost = (ExploreSearchPostItem) ((ExploreSearchPage<?>) view.get("posts"))
+                .getItems().get(0);
+        assertEquals(2, firstPost.getTopicRefs().size());
+        assertEquals("t_01", firstPost.getTopicRefs().get(0).getTopicId());
+        assertEquals("星舰话题", firstPost.getTopicRefs().get(0).getName());
+        assertEquals("", firstPost.getTopicRefs().get(1).getTopicId());
+        assertNull(firstPost.getTopicRefs().get(1).getName());
+        JsonNode serialized = JsonTestSupport.objectMapper().valueToTree(view);
+        JsonNode topicRefs = serialized.path("posts").path("items").get(0).path("topicRefs");
+        assertEquals(2, topicRefs.size());
+        assertEquals("t_01", topicRefs.get(0).path("topicId").asText());
+        assertEquals("星舰话题", topicRefs.get(0).path("name").asText());
+        assertEquals("", topicRefs.get(1).path("topicId").asText());
+        assertTrue(topicRefs.get(1).has("name"));
+        assertTrue(topicRefs.get(1).path("name").isNull());
         assertEquals(1L, ((ExploreSearchPage<?>) view.get("topics")).getTotal());
         assertEquals(1L, ((ExploreSearchPage<?>) view.get("groups")).getTotal());
         assertEquals(1L, ((ExploreSearchPage<?>) view.get("users")).getTotal());

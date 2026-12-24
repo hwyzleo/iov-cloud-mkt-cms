@@ -47,6 +47,11 @@ public class ExploreCommunityPost {
     private List<String> topics;
 
     /**
+     * 话题引用（原样透传，MKT-CMS-DSN-CR-012 §26.2）
+     */
+    private List<ExploreTopicRef> topicRefs;
+
+    /**
      * 所属群组标识；空串表示全局帖子
      */
     private String groupId;

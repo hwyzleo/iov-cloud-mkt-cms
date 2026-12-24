@@ -11,6 +11,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityPost;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCommunityCursorCodec;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ExploreProperties;
@@ -82,11 +83,36 @@ class ExploreCommunityComponentServiceTest {
         assertEquals("https://oss/a.png", ((Map<?, ?>) item.get("cover")).get("url"));
         assertEquals("POST", ((Map<?, ?>) item.get("target")).get("type"));
         assertEquals("p_01", ((Map<?, ?>) item.get("target")).get("postId"));
+        assertEquals(List.of(Map.of("topicId", "t_01", "name", "车友")), item.get("topicRefs"));
         ExploreCommunityCursor cursor = new ExploreCommunityCursorCodec()
                 .decode(view.getNextCursor());
         assertEquals(RELEASE_ID, cursor.getReleaseId());
         assertEquals("ecp_feed", cursor.getComponentId());
         assertEquals("inner", cursor.getInnerCursor());
+    }
+
+    @Test
+    @DisplayName("topicRefs 原样透传：空串 topicId 与 null name 保留")
+    void 话题引用透传边界() {
+        ExploreCommunityPost post = post("p_01", "阿耀", null).toBuilder()
+                .topicRefs(List.of(
+                        ExploreTopicRef.builder().topicId("t_02").name("车友").build(),
+                        ExploreTopicRef.builder().topicId("").name(null).build()))
+                .build();
+        when(gateway.fetchFeed(any(), any(), anyInt()))
+                .thenReturn(feedPage(List.of(post), null, false));
+
+        ExploreComponentView view = service.firstScreen(feedComponent(Map.of()), RELEASE_ID, 10);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> topicRefs =
+                (List<Map<String, Object>>) view.getItems().get(0).get("topicRefs");
+        assertEquals(2, topicRefs.size());
+        assertEquals("t_02", topicRefs.get(0).get("topicId"));
+        assertEquals("车友", topicRefs.get(0).get("name"));
+        assertEquals("", topicRefs.get(1).get("topicId"));
+        assertTrue(topicRefs.get(1).containsKey("name"));
+        assertNull(topicRefs.get(1).get("name"));
     }
 
     @Test
@@ -250,6 +276,7 @@ class ExploreCommunityComponentServiceTest {
                 .images(List.of(ExploreImage.builder().url("https://oss/a.png").build(),
                         ExploreImage.builder().url("https://oss/b.png").build()))
                 .topics(List.of("车友"))
+                .topicRefs(List.of(ExploreTopicRef.builder().topicId("t_01").name("车友").build()))
                 .groupId("")
                 .viewCount(1)
                 .likeCount(2)

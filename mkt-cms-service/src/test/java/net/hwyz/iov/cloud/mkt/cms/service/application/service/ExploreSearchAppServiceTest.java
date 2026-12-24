@@ -9,6 +9,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPostItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchTopicItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchUserItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunitySearchGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreUserSearchGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ExploreProperties;
@@ -119,6 +120,10 @@ class ExploreSearchAppServiceTest {
         assertTrue(posts.isHasMore());
         assertFalse(posts.isUnavailable());
         assertEquals("p1", ((ExploreSearchPostItem) posts.getItems().get(0)).getPostId());
+        assertEquals(List.of("t_01"), ((ExploreSearchPostItem) posts.getItems().get(0))
+                .getTopicRefs().stream().map(ExploreTopicRef::getTopicId).toList());
+        assertEquals(List.of("车友"), ((ExploreSearchPostItem) posts.getItems().get(0))
+                .getTopicRefs().stream().map(ExploreTopicRef::getName).toList());
 
         ExploreSearchPage<?> topics = (ExploreSearchPage<?>) view.get("topics");
         assertEquals(10, topics.getSize());
@@ -314,7 +319,8 @@ class ExploreSearchAppServiceTest {
 
     private ExploreSearchPostItem post(String postId) {
         return ExploreSearchPostItem.builder().postId(postId).content("c").images(List.of())
-                .topics(List.of()).groupId("").viewCount(1L).likeCount(1L).commentCount(1L)
+                .topics(List.of()).topicRefs(List.of(ExploreTopicRef.builder().topicId("t_01").name("车友").build()))
+                .groupId("").viewCount(1L).likeCount(1L).commentCount(1L)
                 .createdAt(NOW).build();
     }
 

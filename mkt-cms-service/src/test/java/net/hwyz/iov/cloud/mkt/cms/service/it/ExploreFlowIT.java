@@ -40,6 +40,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityFeedPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityGroup;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityGroupPage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreCommunityPost;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageItem;
@@ -1284,6 +1285,14 @@ class ExploreFlowIT {
         assertEquals("POST", ((Map<?, ?>) post.get("target")).get("type"));
         assertEquals(2, post.get("imageCount"));
         assertEquals("作者0", post.get("authorName"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> topicRefs = (List<Map<String, Object>>) post.get("topicRefs");
+        assertEquals(2, topicRefs.size());
+        assertEquals("t_01", topicRefs.get(0).get("topicId"));
+        assertEquals("车友", topicRefs.get(0).get("name"));
+        assertEquals("", topicRefs.get(1).get("topicId"));
+        assertTrue(topicRefs.get(1).containsKey("name"));
+        assertNull(topicRefs.get(1).get("name"));
 
         ExploreComponentView communityGroup = page.getComponents().stream()
                 .filter(component -> "COMMUNITY_GROUP".equals(component.getType()))
@@ -1533,6 +1542,9 @@ class ExploreFlowIT {
                             ExploreImage.builder().url("https://assets.example/1.png").build(),
                             ExploreImage.builder().url("https://assets.example/2.png").build()))
                     .topics(List.of("车友"))
+                    .topicRefs(List.of(
+                            ExploreTopicRef.builder().topicId("t_01").name("车友").build(),
+                            ExploreTopicRef.builder().topicId("").name(null).build()))
                     .groupId("")
                     .createdAt(Instant.parse("2026-12-08T01:00:00Z"))
                     .build());

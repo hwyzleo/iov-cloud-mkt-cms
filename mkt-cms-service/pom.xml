@@ -52,7 +52,8 @@
 
         <!--
           社区只读契约（MKT-CMS-DSN-CR-007）：探索页社区组件实时读取 mkt-comm，
-          契约类型仅允许出现在 infrastructure 适配层，禁止泄出到应用层以上。
+          契约类型仅允许出现在 infrastructure 适配层，禁止泄出到应用层以上；
+          CR-012 升级至含 CommTopicRefResponse / topicRefs 的 MKT-COMM CR-013 产物。
         -->
         <dependency>
             <groupId>net.hwyz.iov.cloud.mkt</groupId>

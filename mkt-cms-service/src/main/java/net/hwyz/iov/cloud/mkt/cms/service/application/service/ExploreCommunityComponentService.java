@@ -15,6 +15,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreComponentView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreImage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTarget;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreCommunityCursorCodec;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ExploreImageLayout;
@@ -273,6 +274,7 @@ public class ExploreCommunityComponentService {
         view.put("imageCount", images.size());
         view.put("imageLayout", ExploreImageLayout.of(images.size()));
         view.put("topics", post.getTopics() == null ? List.of() : post.getTopics());
+        view.put("topicRefs", topicRefsView(post.getTopicRefs()));
         view.put("groupId", post.getGroupId());
         view.put("location", locationView(post.getLocation()));
         view.put("viewCount", post.getViewCount());
@@ -281,6 +283,28 @@ public class ExploreCommunityComponentService {
         view.put("createdAt", iso(post.getCreatedAt()));
         view.put("target", postTarget(post.getPostId()));
         return view;
+    }
+
+    /**
+     * 话题引用视图（MKT-CMS-DSN-CR-012 §26.4/§26.5）：输出 {@code [{topicId, name}]}，
+     * 原样透传，空串与 null 保留。
+     */
+    private List<Map<String, Object>> topicRefsView(List<ExploreTopicRef> topicRefs) {
+        if (topicRefs == null || topicRefs.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> views = new ArrayList<>(topicRefs.size());
+        for (ExploreTopicRef ref : topicRefs) {
+            if (ref == null) {
+                views.add(null);
+                continue;
+            }
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("topicId", ref.getTopicId());
+            view.put("name", ref.getName());
+            views.add(view);
+        }
+        return views;
     }
 
     private Map<String, Object> groupItem(ExploreCommunityGroup group) {

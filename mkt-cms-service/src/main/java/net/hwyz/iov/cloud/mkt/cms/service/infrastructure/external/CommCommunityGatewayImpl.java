@@ -11,7 +11,9 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.port.ExploreCommunityGateway;
 import net.hwyz.iov.cloud.mkt.comm.api.service.CommunityFeedService;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityFeedCursorResponse;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExplorePostLocation;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreTopicRef;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommPostLocationResponse;
+import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommTopicRefResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityFeedItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityGroupPageResponse;
@@ -114,6 +116,7 @@ public class CommCommunityGatewayImpl implements ExploreCommunityGateway {
                 .content(item.getContent())
                 .images(toImages(item.getImages()))
                 .topics(item.getTopics() == null ? List.of() : new ArrayList<>(item.getTopics()))
+                .topicRefs(toTopicRefs(item.getTopicRefs()))
                 .groupId(item.getGroupId() == null ? "" : item.getGroupId())
                 .location(toLocation(item.getLocation()))
                 .viewCount(item.getViewCount())
@@ -121,6 +124,24 @@ public class CommCommunityGatewayImpl implements ExploreCommunityGateway {
                 .commentCount(item.getCommentCount())
                 .createdAt(item.getCreatedAt())
                 .build();
+    }
+
+    /**
+     * 话题引用映射（MKT-CMS-DSN-CR-012 §26.3/§26.5）：原样透传，
+     * {@code topicId} 空串与 {@code name=null} 保留，不过滤、不编造、不改顺序。
+     */
+    private List<ExploreTopicRef> toTopicRefs(List<CommTopicRefResponse> topicRefs) {
+        if (topicRefs == null || topicRefs.isEmpty()) {
+            return List.of();
+        }
+        List<ExploreTopicRef> refs = new ArrayList<>(topicRefs.size());
+        for (CommTopicRefResponse ref : topicRefs) {
+            refs.add(ref == null ? null : ExploreTopicRef.builder()
+                    .topicId(ref.getTopicId())
+                    .name(ref.getName())
+                    .build());
+        }
+        return refs;
     }
 
     private ExplorePostLocation toLocation(CommPostLocationResponse location) {

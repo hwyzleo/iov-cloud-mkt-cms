@@ -10,6 +10,7 @@ import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunitySearchPostItemRespon
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunitySearchResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunitySearchTopicItemResponse;
 import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommunityTopicSearchPageResponse;
+import net.hwyz.iov.cloud.mkt.comm.api.vo.response.CommTopicRefResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,6 +62,11 @@ class CommCommunitySearchGatewayImplTest {
                                         .content("正文")
                                         .images(List.of("https://assets.example/i.png", " "))
                                         .topics(List.of("星舰"))
+                                        .topicRefs(List.of(
+                                                CommTopicRefResponse.builder().topicId("t_02")
+                                                        .name("星舰话题").build(),
+                                                CommTopicRefResponse.builder().topicId("")
+                                                        .name(null).build()))
                                         .groupId("g1").viewCount(10L).likeCount(3L).commentCount(2L)
                                         .createdAt(Instant.parse("2026-12-11T00:00:00Z"))
                                         .build()))
@@ -93,6 +99,11 @@ class CommCommunitySearchGatewayImplTest {
         assertEquals("作者", post.getAuthorName());
         assertEquals(List.of("https://assets.example/i.png"), post.getImages());
         assertEquals(List.of("星舰"), post.getTopics());
+        assertEquals(2, post.getTopicRefs().size());
+        assertEquals("t_02", post.getTopicRefs().get(0).getTopicId());
+        assertEquals("星舰话题", post.getTopicRefs().get(0).getName());
+        assertEquals("", post.getTopicRefs().get(1).getTopicId());
+        assertNull(post.getTopicRefs().get(1).getName());
 
         ExploreSearchPage<?> topics = result.getTopics();
         assertEquals(1L, topics.getTotal());
@@ -107,6 +118,29 @@ class CommCommunitySearchGatewayImplTest {
         assertEquals("g1", group.getGroupId());
         assertEquals(12, group.getMemberCount());
         assertEquals("车系", group.getVehicleSeriesName());
+    }
+
+    @Test
+    @DisplayName("topicRefs 上游缺失映射为空列表")
+    void 话题引用缺失() {
+        when(communitySearchService.search(any(), any(), anyInt(), anyInt(), anyInt(), anyInt(),
+                anyInt(), anyInt())).thenReturn(CommunitySearchResponse.builder()
+                .posts(CommunityPostSearchPageResponse.builder()
+                        .total(1L).page(0).size(10)
+                        .items(List.of(CommunitySearchPostItemResponse.builder()
+                                .postId("p1").build()))
+                        .build())
+                .topics(CommunityTopicSearchPageResponse.builder()
+                        .total(0L).page(0).size(10).items(List.of()).build())
+                .groups(CommunityGroupPageResponse.builder()
+                        .total(0L).page(0).size(10).items(List.of()).build())
+                .build());
+
+        ExploreSearchCommunityResult result = gateway.search("星舰", null, 0, 10, 0, 10, 0, 10);
+
+        var post = (net.hwyz.iov.cloud.mkt.cms.service.domain.model.ExploreSearchPostItem)
+                result.getPosts().getItems().get(0);
+        assertTrue(post.getTopicRefs().isEmpty());
     }
 
     @Test
