@@ -42,12 +42,14 @@ public class ServiceProperties {
             "user_manual", "warranty_policy", "indicator_lights_explanation", "about_vehicle");
 
     /**
-     * 默认文案 key 白名单（沿用现有本地化 key：三区块标题 + 13 入口 key + 公告标题/正文占位 key）
+     * 默认文案 key 白名单（沿用 iOS 现有本地化 key：三区块标题 + 入口文案 key + 公告标题/正文占位 key；
+     * 其中 pickup_delivery/pickup_service 仅为 entryKey/resourceKey，文案 key 分别为
+     * pick_up_and_drop_off / pick_up_service）
      */
     public static final List<String> DEFAULT_TEXT_KEYS = List.of(
             "convenient_service", "vehicle_service", "vehicle_tools",
-            "pickup_delivery", "data_service", "roadside_assistance", "edit",
-            "service_booking", "pickup_service", "vehicle_damage_report", "maintenance_report",
+            "pick_up_and_drop_off", "data_service", "roadside_assistance", "edit",
+            "service_booking", "pick_up_service", "vehicle_damage_report", "maintenance_report",
             "user_manual", "warranty_policy", "indicator_lights_explanation", "about_vehicle",
             "service_notice_title", "service_notice_body");
 

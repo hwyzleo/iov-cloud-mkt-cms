@@ -2,7 +2,6 @@ package net.hwyz.iov.cloud.mkt.cms.service.application.service;
 
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType;
-import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceConditionDimension;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceConditionOperator;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceIconKind;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServicePublishType;
@@ -10,10 +9,13 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -44,7 +46,7 @@ public class ServiceMetadataAppService {
         view.put("targetTypes", names(ServiceTargetType.values()));
         view.put("publishTypes", names(ServicePublishType.values()));
         view.put("iconKinds", names(ServiceIconKind.values()));
-        view.put("conditionDimensions", names(ServiceConditionDimension.values()));
+        view.put("conditionDimensions", conditionDimensions());
         view.put("conditionOperators", names(ServiceConditionOperator.values()));
         view.put("requiredEntryKeys", List.of(ServiceProperties.REQUIRED_ENTRY_KEY));
         view.put("allowedEntryKeys", sorted(properties.getAllowedEntryKeys()));
@@ -78,6 +80,73 @@ public class ServiceMetadataAppService {
         constraints.put("targetingBucketCount", properties.getTargeting().getBucketCount());
         view.put("constraints", constraints);
         return view;
+    }
+
+
+    /**
+     * 受控条件维度对象数组（MKT-CMS 为权威口径）。
+     * <p>
+     * 字段：{@code key,label,type,operators,options}；key 使用 canonical 枚举名，
+     * operators 与 {@code conditionOperators} 一致，options 的 value 与服务端校验取值一致（字符串化）。
+     *
+     * @return 条件维度定义列表
+     */
+    private List<Map<String, Object>> conditionDimensions() {
+        List<String> operators = names(ServiceConditionOperator.values());
+        List<Map<String, Object>> dimensions = new ArrayList<>();
+        dimensions.add(dimension("APP_VERSION", "App 版本", "version", List.of(), operators));
+        dimensions.add(dimension("CHANNEL", "渠道", "enum", List.of(), operators));
+        dimensions.add(dimension("LOGIN", "登录态", "enum", List.of(
+                option("true", "已登录"), option("false", "匿名")), operators));
+        dimensions.add(dimension("OWNER_BOUND", "车主/是否绑定车辆", "enum", List.of(
+                option("true", "车主/已绑定"), option("false", "非车主/未绑定")), operators));
+        dimensions.add(dimension("VEHICLE_MODEL", "车型", "enum", List.of(), operators));
+        dimensions.add(dimension("REGION_CODE", "地域（省级）", "region", regionOptions(), operators));
+        dimensions.add(dimension("AB_BUCKET", "AB 分桶", "bucket", bucketOptions(), operators));
+        return dimensions;
+    }
+
+    private Map<String, Object> dimension(String key, String label, String type,
+                                          List<Map<String, String>> options, List<String> operators) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("key", key);
+        view.put("label", label);
+        view.put("type", type);
+        view.put("operators", new ArrayList<>(operators));
+        view.put("options", new ArrayList<>(options));
+        return view;
+    }
+
+    private Map<String, String> option(String value, String label) {
+        Map<String, String> option = new LinkedHashMap<>();
+        option.put("value", value);
+        option.put("label", label);
+        return option;
+    }
+
+    private List<Map<String, String>> regionOptions() {
+        Set<String> codes = new LinkedHashSet<>();
+        if (properties.getRegionCodes() != null) {
+            for (String code : properties.getRegionCodes()) {
+                if (code != null && !code.trim().isEmpty()) {
+                    codes.add(code.trim());
+                }
+            }
+        }
+        List<Map<String, String>> options = new ArrayList<>();
+        for (String code : codes) {
+            options.add(option(code, code));
+        }
+        return options;
+    }
+
+    private List<Map<String, String>> bucketOptions() {
+        int bucketCount = Math.max(1, properties.getTargeting().getBucketCount());
+        List<Map<String, String>> options = new ArrayList<>();
+        for (int bucket = 0; bucket < bucketCount; bucket++) {
+            options.add(option(String.valueOf(bucket), "桶 " + bucket));
+        }
+        return options;
     }
 
     private List<String> names(Enum<?>[] values) {

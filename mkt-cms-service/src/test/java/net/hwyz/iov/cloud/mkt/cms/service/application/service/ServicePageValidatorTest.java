@@ -39,7 +39,7 @@ class ServicePageValidatorTest {
     private static final String OPERATOR = "tester";
     private static final Instant NOW = Instant.parse("2026-12-25T10:00:00Z");
     private static final String DEFAULT_SEED_PAGE_HASH =
-            "9d36ac76d61bd5e37e2ada8e71550a83182ee6788f6ff9e39ae189ad234d8381";
+            "1e29566229cad4998182f2168ccee25d81ee1265568e1bab37ffa2b623263b4d";
 
     private ServiceProperties properties;
     private ServicePageValidator validator;
@@ -292,6 +292,14 @@ class ServicePageValidatorTest {
                         OPERATOR, NOW));
         assertTrue(entry.getMessage().contains("unknown_entry"));
 
+        ServicePageSaveCmd.Item oldPickupTitle = ServicePageSaveCmd.Item.builder()
+                .entryKey("pickup_delivery").titleKey("pickup_delivery").sortNo(20)
+                .icon(ServiceIcon.builder().kind(ServiceIconKind.RESOURCE_KEY).value("pickup_delivery").build())
+                .target(ServiceTarget.none()).build();
+        assertThrows(ServiceException.class, () -> validator.validateAndBuild("sp_1", "SERVICE", null,
+                List.of(gridWithItems(List.of(gridItem("roadside_assistance", 10), oldPickupTitle))),
+                OPERATOR, NOW));
+
         ServicePageSaveCmd.Item badSubtitle = ServicePageSaveCmd.Item.builder()
                 .entryKey("edit").titleKey("edit").subtitleKey("unknown_subtitle").sortNo(20)
                 .icon(ServiceIcon.builder().kind(ServiceIconKind.RESOURCE_KEY).value("edit").build())
@@ -388,9 +396,19 @@ class ServicePageValidatorTest {
 
     private static ServicePageSaveCmd.Item gridItem(String entryKey, int sortNo) {
         return ServicePageSaveCmd.Item.builder()
-                .entryKey(entryKey).titleKey(entryKey).sortNo(sortNo)
+                .entryKey(entryKey).titleKey(titleKeyFor(entryKey)).sortNo(sortNo)
                 .icon(ServiceIcon.builder().kind(ServiceIconKind.RESOURCE_KEY).value(entryKey).build())
                 .target(ServiceTarget.none()).build();
+    }
+
+    private static String titleKeyFor(String entryKey) {
+        if ("pickup_delivery".equals(entryKey)) {
+            return "pick_up_and_drop_off";
+        }
+        if ("pickup_service".equals(entryKey)) {
+            return "pick_up_service";
+        }
+        return entryKey;
     }
 
     private static ServicePageSaveCmd.Item bannerItem(String entryKey, int sortNo, String imageUrl,

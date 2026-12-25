@@ -5,9 +5,11 @@
 #   1) 全新部署后手机端 GET /api/mobile/service/v1/pages/current 即可返回默认服务页；
 #   2) 默认编排与 iOS ServiceDefaultConfig 一致：3 个 SERVICE_GRID（各 4 列）、共 13 个入口项
 #      （12 个唯一 entryKey，roadside_assistance 在便捷服务/用车服务复用），全部 target=NONE；
-#   3) content_hash 与 ServiceContentHash 规范化规则一致（SHA-256 小写十六进制）；
-#   4) 幂等：所有 INSERT 使用 ON DUPLICATE KEY UPDATE 保持原值，重复执行不新增、不覆盖运营调整；
-#   5) 不含「能源服务」「售后服务」等假数据。
+#   3) titleKey 对齐 iOS 现有本地化 key（pick_up_and_drop_off / pick_up_service 等），
+#      entryKey/图标资源 key 保持稳定入口 key（pickup_delivery / pickup_service）；
+#   4) content_hash 与 ServiceContentHash 规范化规则一致（SHA-256 小写十六进制）；
+#   5) 幂等：所有 INSERT 使用 ON DUPLICATE KEY UPDATE 保持原值，重复执行不新增、不覆盖运营调整；
+#   6) 不含「能源服务」「售后服务」等假数据。
 # ============================================================
 
 SET NAMES utf8mb4;
@@ -17,7 +19,7 @@ INSERT INTO `cms_service_page` (`page_id`, `page_code`, `page_version`, `status`
     `published_by`, `published_at`, `offline_at`, `lock_version`,
     `create_by`, `create_time`, `modify_by`, `modify_time`)
 VALUES ('sr_default_service_v1', 'SERVICE', 1, 'PUBLISHED', NULL,
-    '9d36ac76d61bd5e37e2ada8e71550a83182ee6788f6ff9e39ae189ad234d8381', NULL, NULL, 'seed-service-default-v1', '9d36ac76d61bd5e37e2ada8e71550a83182ee6788f6ff9e39ae189ad234d8381', NULL,
+    '1e29566229cad4998182f2168ccee25d81ee1265568e1bab37ffa2b623263b4d', NULL, NULL, 'seed-service-default-v1', '1e29566229cad4998182f2168ccee25d81ee1265568e1bab37ffa2b623263b4d', NULL,
     'system', UTC_TIMESTAMP(3), NULL, 0,
     'system', UTC_TIMESTAMP(3), 'system', UTC_TIMESTAMP(3))
 ON DUPLICATE KEY UPDATE `page_id` = `page_id`;
@@ -26,7 +28,7 @@ INSERT INTO `cms_service_page_component` (`component_id`, `page_id`, `component_
     `config_json`, `conditions_json`, `content_hash`,
     `create_by`, `create_time`, `modify_by`, `modify_time`)
 VALUES ('sc_default_grid_convenient', 'sr_default_service_v1', 'SERVICE_GRID', 10,
-    '{"columns":4,"titleKey":"convenient_service"}', NULL, '9610fc17bd29f24fc77a5e06954ff7e00016c552d5db961b13b15810f1f43baf',
+    '{"columns":4,"titleKey":"convenient_service"}', NULL, '36139cd9f1739ed17a25791d759cd35b98c0432775ebd59144f62a463eedb45a',
     'system', UTC_TIMESTAMP(3), 'system', UTC_TIMESTAMP(3))
 ON DUPLICATE KEY UPDATE `component_id` = `component_id`;
 
@@ -34,9 +36,9 @@ INSERT INTO `cms_service_page_item` (`item_id`, `component_id`, `entry_key`, `ti
     `icon_kind`, `icon_value`, `target_type`, `target_ref`, `target_params_json`,
     `badge`, `login_required`, `conditions_json`, `sort_no`, `display_snapshot`, `content_hash`,
     `create_by`, `create_time`, `modify_by`, `modify_time`)
-VALUES ('si_default_convenient_pickup_delivery', 'sc_default_grid_convenient', 'pickup_delivery', 'pickup_delivery', NULL,
+VALUES ('si_default_convenient_pickup_delivery', 'sc_default_grid_convenient', 'pickup_delivery', 'pick_up_and_drop_off', NULL,
     'RESOURCE_KEY', 'pickup_delivery', 'NONE', NULL, NULL,
-    NULL, 0, NULL, 10, '{"badge":null,"entryKey":"pickup_delivery","icon":{"kind":"RESOURCE_KEY","value":"pickup_delivery"},"loginRequired":false,"subtitleKey":null,"target":{"type":"NONE"},"titleKey":"pickup_delivery"}', '1105cf92e3988f538eaa0634ce6d48a2d013348afd2fb7647dd8f5621b268283',
+    NULL, 0, NULL, 10, '{"badge":null,"entryKey":"pickup_delivery","icon":{"kind":"RESOURCE_KEY","value":"pickup_delivery"},"loginRequired":false,"subtitleKey":null,"target":{"type":"NONE"},"titleKey":"pick_up_and_drop_off"}', 'dd22fb5cc214727a87cb4529fd125c90bdba433953eb8f5a5355adf1a7fc8f75',
     'system', UTC_TIMESTAMP(3), 'system', UTC_TIMESTAMP(3))
 ON DUPLICATE KEY UPDATE `item_id` = `item_id`;
 
@@ -74,7 +76,7 @@ INSERT INTO `cms_service_page_component` (`component_id`, `page_id`, `component_
     `config_json`, `conditions_json`, `content_hash`,
     `create_by`, `create_time`, `modify_by`, `modify_time`)
 VALUES ('sc_default_grid_vehicle', 'sr_default_service_v1', 'SERVICE_GRID', 20,
-    '{"columns":4,"titleKey":"vehicle_service"}', NULL, 'd2bd163d990030860e4965599cecec8aa4a03a784c7ea89003c2cab836edfd37',
+    '{"columns":4,"titleKey":"vehicle_service"}', NULL, '5678b8677e8ecf162d5390dbdecca42a1d46171ed172d797849c0da57ce7ba58',
     'system', UTC_TIMESTAMP(3), 'system', UTC_TIMESTAMP(3))
 ON DUPLICATE KEY UPDATE `component_id` = `component_id`;
 
@@ -102,9 +104,9 @@ INSERT INTO `cms_service_page_item` (`item_id`, `component_id`, `entry_key`, `ti
     `icon_kind`, `icon_value`, `target_type`, `target_ref`, `target_params_json`,
     `badge`, `login_required`, `conditions_json`, `sort_no`, `display_snapshot`, `content_hash`,
     `create_by`, `create_time`, `modify_by`, `modify_time`)
-VALUES ('si_default_vehicle_pickup_service', 'sc_default_grid_vehicle', 'pickup_service', 'pickup_service', NULL,
+VALUES ('si_default_vehicle_pickup_service', 'sc_default_grid_vehicle', 'pickup_service', 'pick_up_service', NULL,
     'RESOURCE_KEY', 'pickup_service', 'NONE', NULL, NULL,
-    NULL, 0, NULL, 30, '{"badge":null,"entryKey":"pickup_service","icon":{"kind":"RESOURCE_KEY","value":"pickup_service"},"loginRequired":false,"subtitleKey":null,"target":{"type":"NONE"},"titleKey":"pickup_service"}', '0a6b87cc0c0bbea87dd0c76f830b3f168646d65e11153600db06af0884d1b2cd',
+    NULL, 0, NULL, 30, '{"badge":null,"entryKey":"pickup_service","icon":{"kind":"RESOURCE_KEY","value":"pickup_service"},"loginRequired":false,"subtitleKey":null,"target":{"type":"NONE"},"titleKey":"pick_up_service"}', '4cdc71f80798b5c5fff8d43a41aca1758a347317963c78b8d47b532f1d616ed7',
     'system', UTC_TIMESTAMP(3), 'system', UTC_TIMESTAMP(3))
 ON DUPLICATE KEY UPDATE `item_id` = `item_id`;
 

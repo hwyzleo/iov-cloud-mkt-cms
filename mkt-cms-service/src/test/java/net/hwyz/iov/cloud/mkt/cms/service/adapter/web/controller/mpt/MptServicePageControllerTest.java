@@ -240,9 +240,62 @@ class MptServicePageControllerTest {
         assertEquals(List.of("RESOURCE_KEY", "IMAGE_URL"), metadata.get("iconKinds"));
         assertEquals(List.of("roadside_assistance"), metadata.get("requiredEntryKeys"));
         assertEquals(12, ((List<?>) metadata.get("allowedEntryKeys")).size());
-        assertNotNull(metadata.get("allowedTitleKeys"));
-        assertNotNull(metadata.get("conditionDimensions"));
+        List<?> allowedEntryKeys = (List<?>) metadata.get("allowedEntryKeys");
+        List<?> allowedTitleKeys = (List<?>) metadata.get("allowedTitleKeys");
+        List<?> allowedResourceKeys = (List<?>) metadata.get("allowedResourceKeys");
+        // 文本 key 对齐 iOS 本地化 key；entryKey/resourceKey 仍保留稳定入口 key
+        org.junit.jupiter.api.Assertions.assertTrue(allowedTitleKeys.contains("pick_up_and_drop_off"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedTitleKeys.contains("pick_up_service"));
+        org.junit.jupiter.api.Assertions.assertFalse(allowedTitleKeys.contains("pickup_delivery"));
+        org.junit.jupiter.api.Assertions.assertFalse(allowedTitleKeys.contains("pickup_service"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedTitleKeys.contains("service_notice_title"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedTitleKeys.contains("service_notice_body"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedEntryKeys.contains("pickup_delivery"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedEntryKeys.contains("pickup_service"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedResourceKeys.contains("pickup_delivery"));
+        org.junit.jupiter.api.Assertions.assertTrue(allowedResourceKeys.contains("pickup_service"));
+
         assertEquals(List.of("EQ", "NE", "IN", "NOT_IN"), metadata.get("conditionOperators"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dimensions = (List<Map<String, Object>>) metadata.get("conditionDimensions");
+        assertEquals(List.of("APP_VERSION", "CHANNEL", "LOGIN", "OWNER_BOUND", "VEHICLE_MODEL",
+                "REGION_CODE", "AB_BUCKET"), dimensions.stream().map(d -> d.get("key")).toList());
+        for (Map<String, Object> dimension : dimensions) {
+            assertEquals(List.of("key", "label", "type", "operators", "options"),
+                    List.copyOf(dimension.keySet()));
+            assertEquals(List.of("EQ", "NE", "IN", "NOT_IN"), dimension.get("operators"));
+            org.junit.jupiter.api.Assertions.assertTrue(dimension.get("options") instanceof List<?>);
+        }
+        assertEquals("App 版本", dimension(dimensions, "APP_VERSION").get("label"));
+        assertEquals("version", dimension(dimensions, "APP_VERSION").get("type"));
+        assertEquals(List.of(), dimension(dimensions, "APP_VERSION").get("options"));
+        assertEquals("渠道", dimension(dimensions, "CHANNEL").get("label"));
+        assertEquals("enum", dimension(dimensions, "CHANNEL").get("type"));
+        assertEquals(List.of(), dimension(dimensions, "CHANNEL").get("options"));
+        assertEquals("登录态", dimension(dimensions, "LOGIN").get("label"));
+        assertEquals("enum", dimension(dimensions, "LOGIN").get("type"));
+        assertEquals(List.of(Map.of("value", "true", "label", "已登录"),
+                Map.of("value", "false", "label", "匿名")), dimension(dimensions, "LOGIN").get("options"));
+        assertEquals("车主/是否绑定车辆", dimension(dimensions, "OWNER_BOUND").get("label"));
+        assertEquals("enum", dimension(dimensions, "OWNER_BOUND").get("type"));
+        assertEquals(List.of(Map.of("value", "true", "label", "车主/已绑定"),
+                Map.of("value", "false", "label", "非车主/未绑定")),
+                dimension(dimensions, "OWNER_BOUND").get("options"));
+        assertEquals("车型", dimension(dimensions, "VEHICLE_MODEL").get("label"));
+        assertEquals("enum", dimension(dimensions, "VEHICLE_MODEL").get("type"));
+        assertEquals(List.of(), dimension(dimensions, "VEHICLE_MODEL").get("options"));
+        assertEquals("地域（省级）", dimension(dimensions, "REGION_CODE").get("label"));
+        assertEquals("region", dimension(dimensions, "REGION_CODE").get("type"));
+        assertEquals(List.of(), dimension(dimensions, "REGION_CODE").get("options"));
+        assertEquals("AB 分桶", dimension(dimensions, "AB_BUCKET").get("label"));
+        assertEquals("bucket", dimension(dimensions, "AB_BUCKET").get("type"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> buckets = (List<Map<String, String>>) dimension(dimensions, "AB_BUCKET")
+                .get("options");
+        assertEquals(100, buckets.size());
+        assertEquals(Map.of("value", "0", "label", "桶 0"), buckets.get(0));
+        assertEquals(Map.of("value", "99", "label", "桶 99"), buckets.get(99));
+
         @SuppressWarnings("unchecked")
         Map<String, Object> constraints = (Map<String, Object>) metadata.get("constraints");
         assertEquals(20, constraints.get("maxComponents"));
@@ -251,9 +304,35 @@ class MptServicePageControllerTest {
         assertEquals(3, constraints.get("bannerIntervalSecondsMin"));
         assertEquals(10, constraints.get("bannerIntervalSecondsMax"));
         assertEquals(5, constraints.get("bannerIntervalSecondsDefault"));
+        assertEquals(100, constraints.get("targetingBucketCount"));
         String json = JsonTestSupport.objectMapper().valueToTree(metadata).toString();
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("能源服务"));
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("售后服务"));
+    }
+
+    @Test
+    @DisplayName("元数据条件维度 options 由配置生成：regionCodes 与 AB 分桶数量")
+    void 条件维度配置化options() {
+        ServiceProperties properties = new ServiceProperties();
+        properties.setRegionCodes(List.of("110000", "440000", "440000", " "));
+        properties.getTargeting().setBucketCount(2);
+        Map<String, Object> metadata = new ServiceMetadataAppService(properties).metadata();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dimensions = (List<Map<String, Object>>) metadata.get("conditionDimensions");
+        assertEquals(List.of(Map.of("value", "110000", "label", "110000"),
+                Map.of("value", "440000", "label", "440000")),
+                dimension(dimensions, "REGION_CODE").get("options"));
+        assertEquals(List.of(Map.of("value", "0", "label", "桶 0"),
+                Map.of("value", "1", "label", "桶 1")),
+                dimension(dimensions, "AB_BUCKET").get("options"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> constraints = (Map<String, Object>) metadata.get("constraints");
+        assertEquals(2, constraints.get("targetingBucketCount"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> dimension(List<Map<String, Object>> dimensions, String key) {
+        return dimensions.stream().filter(d -> key.equals(d.get("key"))).findFirst().orElseThrow();
     }
 
     private void assertPermission(Class<?> type, String methodName, String expected) throws Exception {

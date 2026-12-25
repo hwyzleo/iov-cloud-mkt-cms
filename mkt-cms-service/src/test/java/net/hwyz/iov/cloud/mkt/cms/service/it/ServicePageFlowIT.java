@@ -217,6 +217,19 @@ class ServicePageFlowIT {
         // 不含假数据
         assertEquals(0, count("SELECT COUNT(*) FROM cms_service_page_item WHERE entry_key IN"
                 + " ('energy_service', 'after_sales')"));
+        // titleKey 对齐 iOS 现有本地化 key，entryKey/图标资源 key 保持稳定入口 key
+        assertEquals("pick_up_and_drop_off", jdbcTemplate.queryForObject(
+                "SELECT title_key FROM cms_service_page_item WHERE item_id ="
+                        + " 'si_default_convenient_pickup_delivery'", String.class));
+        assertEquals("pickup_delivery", jdbcTemplate.queryForObject(
+                "SELECT entry_key FROM cms_service_page_item WHERE item_id ="
+                        + " 'si_default_convenient_pickup_delivery'", String.class));
+        assertEquals("pick_up_service", jdbcTemplate.queryForObject(
+                "SELECT title_key FROM cms_service_page_item WHERE item_id ="
+                        + " 'si_default_vehicle_pickup_service'", String.class));
+        assertEquals("pickup_service", jdbcTemplate.queryForObject(
+                "SELECT entry_key FROM cms_service_page_item WHERE item_id ="
+                        + " 'si_default_vehicle_pickup_service'", String.class));
 
         // content_hash 与代码规范化规则一致
         ServicePage seedPage = pageRepository.findById(SEED_RELEASE_ID).orElseThrow();
@@ -234,7 +247,7 @@ class ServicePageFlowIT {
         List<String> componentHashes = content.stream()
                 .map(data -> data.getComponent().getContentHash()).toList();
         assertEquals(ServiceContentHash.pageHash(seedPage, componentHashes), seedPage.getContentHash());
-        assertEquals("9d36ac76d61bd5e37e2ada8e71550a83182ee6788f6ff9e39ae189ad234d8381",
+        assertEquals("1e29566229cad4998182f2168ccee25d81ee1265568e1bab37ffa2b623263b4d",
                 seedPage.getContentHash());
 
         // 全新部署后手机端即可返回默认服务页
@@ -262,6 +275,10 @@ class ServicePageFlowIT {
         }
         assertEquals(13, itemCount);
         String defaultJson = ServiceJson.write(defaultView.toView());
+        assertTrue(defaultJson.contains("pick_up_and_drop_off"));
+        assertTrue(defaultJson.contains("pick_up_service"));
+        assertFalse(defaultJson.contains("\"titleKey\":\"pickup_delivery\""));
+        assertFalse(defaultJson.contains("\"titleKey\":\"pickup_service\""));
         assertFalse(defaultJson.contains("conditions"));
         assertFalse(defaultJson.contains("targeting"));
         assertFalse(defaultJson.contains("能源服务"));
@@ -780,11 +797,21 @@ class ServicePageFlowIT {
     private ServicePageSaveCmd.Item item(String entryKey, int sortNo,
                                          List<Map<String, Object>> conditions) {
         return ServicePageSaveCmd.Item.builder()
-                .entryKey(entryKey).titleKey(entryKey).sortNo(sortNo)
+                .entryKey(entryKey).titleKey(titleKeyFor(entryKey)).sortNo(sortNo)
                 .icon(ServiceIcon.builder().kind(ServiceIconKind.RESOURCE_KEY).value(entryKey).build())
                 .target(ServiceTarget.none())
                 .conditions(conditions == null ? List.of() : conditions)
                 .build();
+    }
+
+    private String titleKeyFor(String entryKey) {
+        if ("pickup_delivery".equals(entryKey)) {
+            return "pick_up_and_drop_off";
+        }
+        if ("pickup_service".equals(entryKey)) {
+            return "pick_up_service";
+        }
+        return entryKey;
     }
 
     private void runSeedScript() throws Exception {
