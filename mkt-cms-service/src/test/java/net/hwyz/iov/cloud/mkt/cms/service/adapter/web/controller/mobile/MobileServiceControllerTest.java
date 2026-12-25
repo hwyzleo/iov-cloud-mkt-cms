@@ -1,0 +1,156 @@
+package net.hwyz.iov.cloud.mkt.cms.service.adapter.web.controller.mobile;
+
+import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.handler.AgreementExceptionHandler;
+import net.hwyz.iov.cloud.mkt.cms.service.application.service.ServiceMobileQueryAppService;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceErrorCode;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceComponentView;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageView;
+import net.hwyz.iov.cloud.mkt.cms.service.support.JsonTestSupport;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 服务页手机端只读契约与错误码映射测试（AT-053 / AT-054 / AT-055）。
+ *
+ * @author hwyz_leo
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("手机服务页 - 契约/ETag/304/错误码映射")
+class MobileServiceControllerTest {
+
+    @Mock
+    private ServiceMobileQueryAppService mobileQueryAppService;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        MobileServiceController controller = new MobileServiceController(mobileQueryAppService);
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new AgreementExceptionHandler())
+                .setMessageConverters(new MappingJackson2MessageConverter())
+                .build();
+    }
+
+    @Test
+    @DisplayName("当前页返回 schemaVersion/pageCode/releaseId/components 与 ETag；条件请求 304")
+    void 当前页与304契约() throws Exception {
+        Map<String, Object> gridItem = new LinkedHashMap<>();
+        gridItem.put("itemId", "si_01");
+        gridItem.put("entryKey", "roadside_assistance");
+        gridItem.put("sortNo", 10);
+        gridItem.put("titleKey", "roadside_assistance");
+        gridItem.put("subtitleKey", null);
+        gridItem.put("icon", Map.of("kind", "RESOURCE_KEY", "value", "roadside_assistance"));
+        gridItem.put("target", Map.of("type", "NONE"));
+        gridItem.put("badge", null);
+        gridItem.put("loginRequired", false);
+        Map<String, Object> bannerItem = new LinkedHashMap<>();
+        bannerItem.put("itemId", "si_02");
+        bannerItem.put("entryKey", "edit");
+        bannerItem.put("sortNo", 10);
+        bannerItem.put("imageUrl", "https://assets.example/b.png");
+        bannerItem.put("titleKey", "edit");
+        bannerItem.put("target", Map.of("type", "NONE"));
+        ServicePageView page = ServicePageView.builder()
+                .pageCode("SERVICE").releaseId("sr_01")
+                .publishedAt("2026-12-25T10:00:00Z")
+                .components(List.of(
+                        ServiceComponentView.builder().type("SERVICE_GRID").componentId("sc_01").sortNo(10)
+                                .titleKey("convenient_service").style("ICON_GRID").columns(4).visible(true)
+                                .items(List.of(gridItem)).build(),
+                        ServiceComponentView.builder().type("SERVICE_BANNER").componentId("sc_02").sortNo(20)
+                                .titleKey(null).intervalSeconds(5).visible(true)
+                                .items(List.of(bannerItem)).build(),
+                        ServiceComponentView.builder().type("SERVICE_NOTICE").componentId("sc_03").sortNo(30)
+                                .titleKey("service_notice_title").bodyKey("service_notice_body")
+                                .visible(true).items(List.of()).build()))
+                .build();
+        when(mobileQueryAppService.current(anyMap())).thenReturn(page);
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("X-Account-Id", "acct_1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(header().string("ETag", "\"sr_01\""))
+                .andExpect(header().string("Vary",
+                        org.hamcrest.Matchers.containsString("X-Account-Id")))
+                .andExpect(jsonPath("$.data.schemaVersion").value(1))
+                .andExpect(jsonPath("$.data.pageCode").value("SERVICE"))
+                .andExpect(jsonPath("$.data.releaseId").value("sr_01"))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_GRID"))
+                .andExpect(jsonPath("$.data.components[0].columns").value(4))
+                .andExpect(jsonPath("$.data.components[0].visible").value(true))
+                .andExpect(jsonPath("$.data.components[0].items[0].entryKey")
+                        .value("roadside_assistance"))
+                .andExpect(jsonPath("$.data.components[0].items[0].target.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[1].intervalSeconds").value(5))
+                .andExpect(jsonPath("$.data.components[1].items[0].imageUrl")
+                        .value("https://assets.example/b.png"))
+                .andExpect(jsonPath("$.data.components[2].bodyKey").value("service_notice_body"))
+                .andExpect(jsonPath("$.data.components[2].items").isEmpty())
+                .andExpect(jsonPath("$.data.components[0].conditions").doesNotExist())
+                .andExpect(jsonPath("$.data.targeting").doesNotExist());
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"sr_01\""))
+                .andExpect(status().isNotModified())
+                .andExpect(header().string("ETag", "\"sr_01\""))
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(content().string(""));
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"sr_old\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.releaseId").value("sr_01"));
+    }
+
+    @Test
+    @DisplayName("服务域错误码 105024～105030 HTTP 映射与统一 ApiResponse 包络")
+    void 错误码映射() throws Exception {
+        assertError(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, 400);
+        assertError(ServiceErrorCode.SERVICE_PAGE_NOT_FOUND, 404);
+        assertError(ServiceErrorCode.SERVICE_VERSION_CONFLICT, 409);
+        assertError(ServiceErrorCode.SERVICE_PUBLISH_CONFLICT, 409);
+        assertError(ServiceErrorCode.SERVICE_IDEMPOTENCY_CONFLICT, 409);
+        assertError(ServiceErrorCode.SERVICE_SCHEDULE_CONFLICT, 409);
+        assertError(ServiceErrorCode.SERVICE_TEMPORARILY_UNAVAILABLE, 503);
+    }
+
+    private void assertError(ServiceErrorCode errorCode, int status) throws Exception {
+        doThrow(new ServiceException(errorCode, "测试错误"))
+                .when(mobileQueryAppService).current(anyMap());
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().is(status))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value(Integer.parseInt(errorCode.getCode())))
+                .andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    private static final class MappingJackson2MessageConverter extends MappingJackson2HttpMessageConverter {
+        private MappingJackson2MessageConverter() {
+            super(JsonTestSupport.objectMapper());
+        }
+    }
+}

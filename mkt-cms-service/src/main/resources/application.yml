@@ -79,3 +79,32 @@ cms:
       page-size-max: ${CMS_EXPLORE_SEARCH_PAGE_SIZE_MAX:50}
       domain-timeout-ms: ${CMS_EXPLORE_SEARCH_DOMAIN_TIMEOUT_MS:1200}
       pool-size: ${CMS_EXPLORE_SEARCH_POOL_SIZE:3}
+
+  # 服务页编排子域配置（MKT-CMS-DSN-CR-013 §27）
+  # 独立命名空间：白名单、上限、调度与定向缓存；不读取探索页配置，避免跨子域耦合。
+  service:
+    allowed-asset-hosts: ${CMS_SERVICE_ALLOWED_ASSET_HOSTS:openiov-1471221926.cos.ap-guangzhou.myqcloud.com}
+    allowed-h5-origins: ${CMS_SERVICE_ALLOWED_H5_ORIGINS:}
+    native-route-codes: ${CMS_SERVICE_NATIVE_ROUTE_CODES:}
+    native-param-keys: ${CMS_SERVICE_NATIVE_PARAM_KEYS:}
+    allowed-entry-keys: ${CMS_SERVICE_ALLOWED_ENTRY_KEYS:pickup_delivery,data_service,roadside_assistance,edit,service_booking,pickup_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle}
+    allowed-title-keys: ${CMS_SERVICE_ALLOWED_TITLE_KEYS:convenient_service,vehicle_service,vehicle_tools,pickup_delivery,data_service,roadside_assistance,edit,service_booking,pickup_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle,service_notice_title,service_notice_body}
+    allowed-subtitle-keys: ${CMS_SERVICE_ALLOWED_SUBTITLE_KEYS:convenient_service,vehicle_service,vehicle_tools,pickup_delivery,data_service,roadside_assistance,edit,service_booking,pickup_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle,service_notice_title,service_notice_body}
+    allowed-body-keys: ${CMS_SERVICE_ALLOWED_BODY_KEYS:convenient_service,vehicle_service,vehicle_tools,pickup_delivery,data_service,roadside_assistance,edit,service_booking,pickup_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle,service_notice_title,service_notice_body}
+    allowed-resource-keys: ${CMS_SERVICE_ALLOWED_RESOURCE_KEYS:pickup_delivery,data_service,roadside_assistance,edit,service_booking,pickup_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle}
+    region-codes: ${CMS_SERVICE_REGION_CODES:}
+    grid-styles: ${CMS_SERVICE_GRID_STYLES:ICON_GRID}
+    grid-prop-keys: ${CMS_SERVICE_GRID_PROP_KEYS:}
+    max-components: ${CMS_SERVICE_MAX_COMPONENTS:20}
+    max-items-per-component: ${CMS_SERVICE_MAX_ITEMS_PER_COMPONENT:200}
+    banner-interval-default: ${CMS_SERVICE_BANNER_INTERVAL_DEFAULT:5}
+    banner-interval-min: ${CMS_SERVICE_BANNER_INTERVAL_MIN:3}
+    banner-interval-max: ${CMS_SERVICE_BANNER_INTERVAL_MAX:10}
+    grid-columns-default: ${CMS_SERVICE_GRID_COLUMNS_DEFAULT:4}
+    scheduler-enabled: ${CMS_SERVICE_SCHEDULER_ENABLED:true}
+    scheduler-interval-ms: ${CMS_SERVICE_SCHEDULER_INTERVAL_MS:30000}
+    scheduler-batch-size: ${CMS_SERVICE_SCHEDULER_BATCH_SIZE:50}
+    targeting:
+      cache-ttl-seconds: ${CMS_SERVICE_TARGETING_CACHE_TTL_SECONDS:45}
+      context-timeout-ms: ${CMS_SERVICE_TARGETING_CONTEXT_TIMEOUT_MS:300}
+      bucket-count: ${CMS_SERVICE_TARGETING_BUCKET_COUNT:100}

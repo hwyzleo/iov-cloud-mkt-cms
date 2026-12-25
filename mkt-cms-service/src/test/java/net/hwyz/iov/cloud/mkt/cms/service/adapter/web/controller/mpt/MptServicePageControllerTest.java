@@ -1,0 +1,278 @@
+package net.hwyz.iov.cloud.mkt.cms.service.adapter.web.controller.mpt;
+
+import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
+import net.hwyz.iov.cloud.mkt.cms.service.adapter.web.handler.AgreementExceptionHandler;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ServicePagePublishCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ServicePageSaveCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ServiceComponentData;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ServicePageData;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ServicePublishResult;
+import net.hwyz.iov.cloud.mkt.cms.service.application.service.ServiceMetadataAppService;
+import net.hwyz.iov.cloud.mkt.cms.service.application.service.ServicePageAppService;
+import net.hwyz.iov.cloud.mkt.cms.service.application.service.ServicePublishAppService;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceIconKind;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServicePageStatus;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceTargetType;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceIcon;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageView;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTarget;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
+import net.hwyz.iov.cloud.mkt.cms.service.support.JsonTestSupport;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.lang.reflect.Method;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 服务页管理 API 契约、权限注解与元数据测试（AT-051 / AT-052 / AT-055）。
+ *
+ * @author hwyz_leo
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("MPT 服务页管理 API 契约与权限")
+class MptServicePageControllerTest {
+
+    @Mock
+    private ServicePageAppService pageAppService;
+    @Mock
+    private ServicePublishAppService publishAppService;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        MptServicePageController controller = new MptServicePageController(pageAppService, publishAppService);
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new AgreementExceptionHandler())
+                .setMessageConverters(new MappingJackson2MessageConverter())
+                .build();
+    }
+
+    @Test
+    @DisplayName("读取草稿与当前/待生效元信息：字段契约")
+    void 草稿视图契约() throws Exception {
+        when(pageAppService.normalizePageCode("SERVICE")).thenReturn("SERVICE");
+        ServicePage draft = ServicePage.builder().pageId("sp_1").pageCode("SERVICE").pageVersion(0)
+                .status(ServicePageStatus.DRAFT).lockVersion(3).targeting(List.of())
+                .contentHash("hash").build();
+        ServiceComponentData component = new ServiceComponentData(
+                ServicePageComponent.builder().componentId("sc_1").pageId("sp_1")
+                        .componentType(ServiceComponentType.SERVICE_GRID).sortNo(10)
+                        .config(new LinkedHashMap<>(Map.of("titleKey", "convenient_service", "columns", 4)))
+                        .conditions(List.of()).contentHash("ch").build(),
+                List.of(ServicePageItem.builder().itemId("si_1").componentId("sc_1")
+                        .entryKey("roadside_assistance").titleKey("roadside_assistance")
+                        .iconKind(ServiceIconKind.RESOURCE_KEY).iconValue("roadside_assistance")
+                        .target(ServiceTarget.none()).sortNo(10).conditions(List.of())
+                        .displaySnapshot(Map.of("entryKey", "roadside_assistance"))
+                        .contentHash("ih").build()));
+        when(pageAppService.getDraft()).thenReturn(new ServicePageData(draft, List.of(component)));
+        when(pageAppService.getCurrentRelease()).thenReturn(new ServicePageData(null, List.of()));
+        when(pageAppService.getScheduledRelease()).thenReturn(null);
+
+        mockMvc.perform(get("/api/mpt/service/v1/pages/SERVICE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageCode").value("SERVICE"))
+                .andExpect(jsonPath("$.data.pageId").value("sp_1"))
+                .andExpect(jsonPath("$.data.lockVersion").value(3))
+                .andExpect(jsonPath("$.data.exists").value(true))
+                .andExpect(jsonPath("$.data.targeting").isArray())
+                .andExpect(jsonPath("$.data.components[0].componentId").value("sc_1"))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_GRID"))
+                .andExpect(jsonPath("$.data.components[0].items[0].entryKey").value("roadside_assistance"))
+                .andExpect(jsonPath("$.data.components[0].items[0].target.type").value("NONE"))
+                .andExpect(jsonPath("$.data.current").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("保存草稿携带 lockVersion 与 components/targeting；发布携带完整命令字段")
+    void 保存与发布契约() throws Exception {
+        ServicePage draft = ServicePage.builder().pageId("sp_1").pageCode("SERVICE").pageVersion(0)
+                .status(ServicePageStatus.DRAFT).lockVersion(1).targeting(List.of()).build();
+        when(pageAppService.save(any())).thenReturn(new ServicePageData(draft, List.of()));
+        when(pageAppService.getCurrentRelease()).thenReturn(new ServicePageData(null, List.of()));
+        when(pageAppService.getScheduledRelease()).thenReturn(null);
+
+        mockMvc.perform(put("/api/mpt/service/v1/pages/SERVICE")
+                        .contentType("application/json")
+                        .content("{\"lockVersion\":0,\"targeting\":[],\"components\":[{"
+                                + "\"type\":\"SERVICE_GRID\",\"sortNo\":10,"
+                                + "\"config\":{\"titleKey\":\"convenient_service\",\"columns\":4},"
+                                + "\"items\":[{\"entryKey\":\"roadside_assistance\","
+                                + "\"titleKey\":\"roadside_assistance\","
+                                + "\"icon\":{\"kind\":\"RESOURCE_KEY\",\"value\":\"roadside_assistance\"},"
+                                + "\"target\":{\"type\":\"NONE\"},\"sortNo\":10}]}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lockVersion").value(1));
+        ArgumentCaptor<ServicePageSaveCmd> saveCaptor = ArgumentCaptor.forClass(ServicePageSaveCmd.class);
+        verify(pageAppService).save(saveCaptor.capture());
+        assertEquals(0, saveCaptor.getValue().getLockVersion());
+        assertEquals("SERVICE_GRID", saveCaptor.getValue().getComponents().get(0).getType());
+        assertEquals(ServiceTargetType.NONE,
+                saveCaptor.getValue().getComponents().get(0).getItems().get(0).getTarget().getType());
+
+        ServicePage release = ServicePage.builder().pageId("sr_1").pageCode("SERVICE").pageVersion(1)
+                .status(ServicePageStatus.PUBLISHED).publishedAt(Instant.parse("2026-12-25T10:00:00Z"))
+                .publishedBy("tester").requestId("req-1").expectedReleaseId(null).build();
+        when(publishAppService.publish(any())).thenReturn(new ServicePublishResult(release));
+        mockMvc.perform(post("/api/mpt/service/v1/pages/SERVICE/action/publish")
+                        .contentType("application/json")
+                        .content("{\"requestId\":\"req-1\",\"expectedReleaseId\":null,\"lockVersion\":1,"
+                                + "\"publishType\":\"IMMEDIATE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.releaseId").value("sr_1"))
+                .andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+        ArgumentCaptor<ServicePagePublishCmd> publishCaptor = ArgumentCaptor.forClass(ServicePagePublishCmd.class);
+        verify(publishAppService).publish(publishCaptor.capture());
+        assertEquals("req-1", publishCaptor.getValue().getRequestId());
+        assertEquals(1, publishCaptor.getValue().getLockVersion());
+        assertEquals("IMMEDIATE", publishCaptor.getValue().getPublishType());
+    }
+
+    @Test
+    @DisplayName("下线/取消定时/历史/详情/复制/预览契约")
+    void 其余管理动作契约() throws Exception {
+        ServicePage offline = ServicePage.builder().pageId("sr_1").pageCode("SERVICE").pageVersion(1)
+                .status(ServicePageStatus.OFFLINE).build();
+        when(publishAppService.offline(eq("SERVICE"), nullable(String.class), eq(2), eq("req-off"))).thenReturn(offline);
+        mockMvc.perform(post("/api/mpt/service/v1/pages/SERVICE/action/offline")
+                        .contentType("application/json")
+                        .content("{\"lockVersion\":2,\"requestId\":\"req-off\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OFFLINE"));
+        verify(publishAppService).offline(eq("SERVICE"), nullable(String.class), eq(2), eq("req-off"));
+
+        ServicePage canceled = ServicePage.builder().pageId("sr_2").pageCode("SERVICE").pageVersion(2)
+                .status(ServicePageStatus.CANCELED).build();
+        when(publishAppService.cancelSchedule(eq("SERVICE"), nullable(String.class))).thenReturn(canceled);
+        mockMvc.perform(post("/api/mpt/service/v1/pages/SERVICE/action/cancel-schedule"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELED"));
+
+        ServicePage release = ServicePage.builder().pageId("sr_1").pageCode("SERVICE").pageVersion(1)
+                .status(ServicePageStatus.PUBLISHED).build();
+        when(pageAppService.releaseDetail("sr_1"))
+                .thenReturn(new ServicePageData(release, List.of()));
+        mockMvc.perform(get("/api/mpt/service/v1/page-releases/sr_1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.releaseId").value("sr_1"))
+                .andExpect(jsonPath("$.data.components").isArray());
+
+        ServicePage draft = ServicePage.builder().pageId("sp_1").pageCode("SERVICE").pageVersion(0)
+                .status(ServicePageStatus.DRAFT).lockVersion(1).build();
+        when(pageAppService.copyToDraft(eq("sr_1"), nullable(String.class)))
+                .thenReturn(new ServicePageData(draft, List.of()));
+        when(pageAppService.getCurrentRelease()).thenReturn(new ServicePageData(null, List.of()));
+        when(pageAppService.getScheduledRelease()).thenReturn(null);
+        mockMvc.perform(post("/api/mpt/service/v1/page-releases/sr_1/action/copy-to-draft"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pageId").value("sp_1"));
+
+        ServicePageView preview = ServicePageView.builder().pageCode("SERVICE").releaseId("sp_1")
+                .preview(true).components(List.of()).build();
+        when(pageAppService.preview(eq("sp_1"), anyMap(), anyMap())).thenReturn(preview);
+        mockMvc.perform(get("/api/mpt/service/v1/page-drafts/sp_1/preview")
+                        .header("X-Device-Id", "dev_1")
+                        .param("abBucket", "7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.preview").value(true))
+                .andExpect(jsonPath("$.data.releaseId").value("sp_1"));
+    }
+
+    @Test
+    @DisplayName("管理权限注解：query/add/edit/publish/offline 与独立命名空间")
+    void 权限注解() throws Exception {
+        assertPermission(MptServicePageController.class, "getDraft", "mkt:cms:service:query");
+        assertPermission(MptServicePageController.class, "save", "mkt:cms:service:edit");
+        assertPermission(MptServicePageController.class, "publish", "mkt:cms:service:publish");
+        assertPermission(MptServicePageController.class, "offline", "mkt:cms:service:offline");
+        assertPermission(MptServicePageController.class, "cancelSchedule", "mkt:cms:service:publish");
+        assertPermission(MptServicePageController.class, "releases", "mkt:cms:service:query");
+        assertPermission(MptServicePageController.class, "releaseDetail", "mkt:cms:service:query");
+        assertPermission(MptServicePageController.class, "copyToDraft", "mkt:cms:service:edit");
+        assertPermission(MptServicePageController.class, "preview", "mkt:cms:service:query");
+        assertEquals("mkt:cms:service:query",
+                MptServiceMetadataController.class.getMethod("metadata")
+                        .getAnnotation(RequiresPermissions.class).value()[0]);
+    }
+
+    @Test
+    @DisplayName("服务页元数据下发：组件类型、白名单、条件维度与约束")
+    void 元数据下发() {
+        ServiceMetadataAppService metadataAppService = new ServiceMetadataAppService(new ServiceProperties());
+        Map<String, Object> metadata = metadataAppService.metadata();
+        assertEquals(1, metadata.get("schemaVersion"));
+        assertEquals("SERVICE", metadata.get("pageCode"));
+        assertEquals(List.of("SERVICE_GRID", "SERVICE_BANNER", "SERVICE_NOTICE"),
+                metadata.get("componentTypes"));
+        assertEquals(List.of("NATIVE", "H5", "NONE"), metadata.get("targetTypes"));
+        assertEquals(List.of("IMMEDIATE", "SCHEDULED"), metadata.get("publishTypes"));
+        assertEquals(List.of("RESOURCE_KEY", "IMAGE_URL"), metadata.get("iconKinds"));
+        assertEquals(List.of("roadside_assistance"), metadata.get("requiredEntryKeys"));
+        assertEquals(12, ((List<?>) metadata.get("allowedEntryKeys")).size());
+        assertNotNull(metadata.get("allowedTitleKeys"));
+        assertNotNull(metadata.get("conditionDimensions"));
+        assertEquals(List.of("EQ", "NE", "IN", "NOT_IN"), metadata.get("conditionOperators"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> constraints = (Map<String, Object>) metadata.get("constraints");
+        assertEquals(20, constraints.get("maxComponents"));
+        assertEquals(200, constraints.get("maxItemsPerComponent"));
+        assertEquals(List.of(2, 3, 4), constraints.get("gridColumns"));
+        assertEquals(3, constraints.get("bannerIntervalSecondsMin"));
+        assertEquals(10, constraints.get("bannerIntervalSecondsMax"));
+        assertEquals(5, constraints.get("bannerIntervalSecondsDefault"));
+        String json = JsonTestSupport.objectMapper().valueToTree(metadata).toString();
+        org.junit.jupiter.api.Assertions.assertFalse(json.contains("能源服务"));
+        org.junit.jupiter.api.Assertions.assertFalse(json.contains("售后服务"));
+    }
+
+    private void assertPermission(Class<?> type, String methodName, String expected) throws Exception {
+        Method method = null;
+        for (Method candidate : type.getDeclaredMethods()) {
+            if (candidate.getName().equals(methodName)) {
+                method = candidate;
+                break;
+            }
+        }
+        assertNotNull(method, "缺少方法: " + methodName);
+        RequiresPermissions permission = method.getAnnotation(RequiresPermissions.class);
+        assertNotNull(permission, "缺少权限注解: " + methodName);
+        assertEquals(expected, permission.value()[0]);
+    }
+
+    private static final class MappingJackson2MessageConverter extends MappingJackson2HttpMessageConverter {
+        private MappingJackson2MessageConverter() {
+            super(JsonTestSupport.objectMapper());
+        }
+    }
+}

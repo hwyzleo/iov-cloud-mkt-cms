@@ -10,6 +10,8 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AgreementErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AgreementException;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreException;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceErrorCode;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -72,6 +74,23 @@ public class AgreementExceptionHandler {
         ErrorCode errorCode = exception.getErrorCode();
         log.warn("活动子域业务异常: code={}, message={}", errorCode.getCode(), exception.getMessage());
         return ResponseEntity.status(statusOfActivity(errorCode))
+                .body(ApiResponse.fail(errorCode, exception.getMessage()));
+    }
+
+    /**
+     * 服务页子域业务异常（MKT-CMS-DSN-CR-013 §27.8）
+     *
+     * @param exception 业务异常
+     * @param response  HTTP 响应（写入 no-store，避免错误被缓存）
+     * @return 统一错误包装
+     */
+    @ExceptionHandler(ServiceException.class)
+    public ResponseEntity<ApiResponse<Void>> handleServiceException(ServiceException exception,
+                                                                    HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        ErrorCode errorCode = exception.getErrorCode();
+        log.warn("服务页子域业务异常: code={}, message={}", errorCode.getCode(), exception.getMessage());
+        return ResponseEntity.status(statusOfService(errorCode))
                 .body(ApiResponse.fail(errorCode, exception.getMessage()));
     }
 
@@ -143,13 +162,41 @@ public class AgreementExceptionHandler {
 
     private ResponseEntity<ApiResponse<Void>> badRequest(String detail) {
         log.warn("CMS 请求参数错误: {}", detail);
-        ErrorCode errorCode = isActivityRequest()
+        ErrorCode errorCode = isServiceRequest()
+                ? ServiceErrorCode.SERVICE_INVALID_ARGUMENT
+                : (isActivityRequest()
                 ? ActivityErrorCode.ACTIVITY_INVALID_ARGUMENT
                 : (isExploreRequest()
                 ? ExploreErrorCode.EXPLORE_INVALID_ARGUMENT
-                : AgreementErrorCode.AGREEMENT_INVALID_ARGUMENT);
+                : AgreementErrorCode.AGREEMENT_INVALID_ARGUMENT));
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.fail(errorCode, detail));
+    }
+
+    private boolean isServiceRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            String uri = attributes.getRequest().getRequestURI();
+            return uri != null && (uri.startsWith("/api/mpt/service")
+                    || uri.startsWith("/api/mobile/service"));
+        }
+        return false;
+    }
+
+    private HttpStatus statusOfService(ErrorCode errorCode) {
+        String code = errorCode.getCode();
+        if (ServiceErrorCode.SERVICE_PAGE_NOT_FOUND.getCode().equals(code)) {
+            return HttpStatus.NOT_FOUND;
+        }
+        if (ServiceErrorCode.SERVICE_VERSION_CONFLICT.getCode().equals(code)
+                || ServiceErrorCode.SERVICE_PUBLISH_CONFLICT.getCode().equals(code)
+                || ServiceErrorCode.SERVICE_IDEMPOTENCY_CONFLICT.getCode().equals(code)
+                || ServiceErrorCode.SERVICE_SCHEDULE_CONFLICT.getCode().equals(code)) {
+            return HttpStatus.CONFLICT;
+        }
+        if (ServiceErrorCode.SERVICE_TEMPORARILY_UNAVAILABLE.getCode().equals(code)) {
+            return HttpStatus.SERVICE_UNAVAILABLE;
+        }
+        return HttpStatus.BAD_REQUEST;
     }
 
     private boolean isActivityRequest() {

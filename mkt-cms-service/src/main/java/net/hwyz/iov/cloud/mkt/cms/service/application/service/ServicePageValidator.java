@@ -1,0 +1,499 @@
+package net.hwyz.iov.cloud.mkt.cms.service.application.service;
+
+import lombok.RequiredArgsConstructor;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ServicePageSaveCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ServiceComponentData;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceErrorCode;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
+import net.hwyz.iov.cloud.mkt.cms.service.common.util.ServiceGuard;
+import net.hwyz.iov.cloud.mkt.cms.service.common.util.ServiceIdGenerator;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceConditionList;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceIcon;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTarget;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceConditionValidator;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceContentHash;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceMediaValidator;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 服务页受控配置矩阵与服务端校验（保存草稿与发布共用同一规则）。
+ * <p>
+ * MKT-CMS-DSN-CR-013 §27.3 / AC-144：校验组件/条目字段、组件/条目上限、target 合法性、
+ * 路由/图标/文案 key/entryKey 白名单、条件表达式白名单与强兜底入口 roadside_assistance 必填；
+ * 违规一律 105024 并指出具体组件/条目；不静默纠正非法取值。
+ *
+ * @author hwyz_leo
+ */
+@Service
+@RequiredArgsConstructor
+public class ServicePageValidator {
+
+    private static final Set<String> GRID_CONFIG_KEYS = Set.of("titleKey", "columns", "style", "props");
+    private static final Set<String> BANNER_CONFIG_KEYS = Set.of("titleKey", "intervalSeconds");
+    private static final Set<String> NOTICE_CONFIG_KEYS = Set.of("titleKey", "bodyKey");
+
+    private final ServiceProperties properties;
+    private final ServiceMediaValidator mediaValidator;
+    private final ServiceConditionValidator conditionValidator;
+
+    /**
+     * 校验并规范化页面内容（生成新组件/条目标识、展示快照与内容哈希）
+     *
+     * @param pageId      目标页面标识（草稿或发布版本）
+     * @param pageCode    页面编码
+     * @param rawTargeting 原始定向条件
+     * @param components  组件命令
+     * @param operator    操作人
+     * @param now         服务端时间
+     * @return 校验并物化后的内容
+     */
+    public ValidatedContent validateAndBuild(String pageId, String pageCode,
+                                             List<Map<String, Object>> rawTargeting,
+                                             List<ServicePageSaveCmd.Component> components,
+                                             String operator, Instant now) {
+        List<Map<String, Object>> targeting = conditionValidator.normalize(rawTargeting, "targeting");
+        List<ServicePageSaveCmd.Component> inputs = components == null ? List.of() : components;
+        if (inputs.size() > properties.getMaxComponents()) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    "每页最多 " + properties.getMaxComponents() + " 个组件");
+        }
+        Set<Integer> componentSorts = new HashSet<>();
+        List<ServiceComponentData> result = new ArrayList<>();
+        boolean hasFallback = false;
+        int componentIndex = -1;
+        for (ServicePageSaveCmd.Component cmd : inputs) {
+            componentIndex++;
+            if (cmd == null) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        "components[" + componentIndex + "] 组件不能为空");
+            }
+            ServiceComponentType type = ServiceComponentType.parse(cmd.getType());
+            if (cmd.getSortNo() == null || cmd.getSortNo() < 0) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        "components[" + componentIndex + "].sortNo 不能为空且不得为负");
+            }
+            if (!componentSorts.add(cmd.getSortNo())) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        "components[" + componentIndex + "].sortNo 重复: " + cmd.getSortNo());
+            }
+            String path = "components[" + componentIndex + "](" + type.name() + ")";
+            Map<String, Object> config = normalizeConfig(type, cmd.getConfig(), path);
+            List<Map<String, Object>> conditions = conditionValidator.normalize(cmd.getConditions(),
+                    path + ".conditions");
+            String componentId = ServiceIdGenerator.componentId();
+            List<ServicePageItem> items = buildItems(type, componentId, cmd.getItems(), path, conditions,
+                    operator, now);
+            if (type == ServiceComponentType.SERVICE_GRID && items.stream()
+                    .anyMatch(item -> ServiceProperties.REQUIRED_ENTRY_KEY.equals(item.getEntryKey()))) {
+                hasFallback = true;
+            }
+            ServicePageComponent component = ServicePageComponent.builder()
+                    .componentId(componentId)
+                    .pageId(pageId)
+                    .componentType(type)
+                    .sortNo(cmd.getSortNo())
+                    .config(config)
+                    .conditions(conditions)
+                    .createBy(operator)
+                    .createTime(now)
+                    .modifyBy(operator)
+                    .modifyTime(now)
+                    .build();
+            component = component.toBuilder()
+                    .contentHash(ServiceContentHash.componentHash(component, items))
+                    .build();
+            result.add(new ServiceComponentData(component, items));
+        }
+        if (!hasFallback) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    "服务页必须包含强兜底入口 " + ServiceProperties.REQUIRED_ENTRY_KEY
+                            + "（SERVICE_GRID 条目）");
+        }
+        result.sort(Comparator.comparingInt(data -> data.getComponent().getSortNo()));
+        List<String> componentHashes = result.stream().map(data -> data.getComponent().getContentHash()).toList();
+        String pageHash = ServiceContentHash.pageHash(ServicePage.builder()
+                .pageCode(pageCode).targeting(targeting).build(), componentHashes);
+        return new ValidatedContent(targeting, result, pageHash);
+    }
+
+    /**
+     * 将已持久化草稿内容还原为保存命令（发布前二次校验，防止历史非法草稿绕过）
+     *
+     * @param page     页面
+     * @param content  已持久化组件与条目
+     * @return 保存命令
+     */
+    public ServicePageSaveCmd toSaveCmd(ServicePage page, List<ServiceComponentData> content) {
+        List<ServicePageSaveCmd.Component> components = new ArrayList<>();
+        for (ServiceComponentData data : content) {
+            ServicePageComponent component = data.getComponent();
+            List<ServicePageSaveCmd.Item> items = new ArrayList<>();
+            for (ServicePageItem item : data.getItems()) {
+                Map<String, Object> snapshot = item.snapshotView();
+                Object imageUrl = snapshot.get("imageUrl");
+                items.add(ServicePageSaveCmd.Item.builder()
+                        .entryKey(item.getEntryKey())
+                        .titleKey(item.getTitleKey())
+                        .subtitleKey(item.getSubtitleKey())
+                        .icon(item.icon())
+                        .target(item.getTarget())
+                        .badge(item.getBadge())
+                        .loginRequired(item.isLoginRequired())
+                        .conditions(item.conditionView())
+                        .sortNo(item.getSortNo())
+                        .imageUrl(imageUrl == null ? null : String.valueOf(imageUrl))
+                        .build());
+            }
+            components.add(ServicePageSaveCmd.Component.builder()
+                    .type(component.getComponentType() == null ? null : component.getComponentType().name())
+                    .sortNo(component.getSortNo())
+                    .config(component.configView())
+                    .conditions(component.conditionView())
+                    .items(items)
+                    .build());
+        }
+        return ServicePageSaveCmd.builder()
+                .pageCode(page.getPageCode())
+                .lockVersion(page.getLockVersion())
+                .targeting(ServiceConditionList.copy(page.getTargeting()))
+                .components(components)
+                .build();
+    }
+
+    private List<ServicePageItem> buildItems(ServiceComponentType type, String componentId,
+                                             List<ServicePageSaveCmd.Item> rawItems, String path,
+                                             List<Map<String, Object>> componentConditions,
+                                             String operator, Instant now) {
+        List<ServicePageSaveCmd.Item> inputs = rawItems == null ? List.of() : rawItems;
+        if (type.zeroItem()) {
+            if (!inputs.isEmpty()) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        path + " 为纯静态组件，items 必须为空");
+            }
+            return new ArrayList<>();
+        }
+        if (inputs.size() > properties.getMaxItemsPerComponent()) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " 单个组件条目不得超过 " + properties.getMaxItemsPerComponent());
+        }
+        Set<Integer> sortNos = new HashSet<>();
+        List<ServicePageItem> items = new ArrayList<>();
+        int itemIndex = -1;
+        for (ServicePageSaveCmd.Item cmd : inputs) {
+            itemIndex++;
+            if (cmd == null) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        path + ".items[" + itemIndex + "] 条目不能为空");
+            }
+            String entryKeyPreview = cmd.getEntryKey() == null ? "null" : cmd.getEntryKey().trim();
+            String itemPath = path + ".items[" + itemIndex + "](entryKey=" + entryKeyPreview + ")";
+            if (cmd.getSortNo() == null || cmd.getSortNo() < 0) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        itemPath + ".sortNo 不能为空且不得为负");
+            }
+            if (!sortNos.add(cmd.getSortNo())) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        itemPath + ".sortNo 重复: " + cmd.getSortNo());
+            }
+            ServicePageItem item = type == ServiceComponentType.SERVICE_BANNER
+                    ? buildBannerItem(componentId, cmd, itemPath, operator, now)
+                    : buildGridItem(componentId, cmd, itemPath, operator, now);
+            items.add(item);
+        }
+        items.sort(Comparator.comparingInt(ServicePageItem::getSortNo));
+        return items;
+    }
+
+    private ServicePageItem buildGridItem(String componentId, ServicePageSaveCmd.Item cmd,
+                                          String path, String operator, Instant now) {
+        if (cmd.getImageUrl() != null && !cmd.getImageUrl().trim().isEmpty()) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " SERVICE_GRID 条目不支持 imageUrl");
+        }
+        String entryKey = requireEntryKey(cmd.getEntryKey(), path);
+        String titleKey = requireTitleKey(cmd.getTitleKey(), path + ".titleKey");
+        String subtitleKey = optionalKey(cmd.getSubtitleKey(), path + ".subtitleKey",
+                properties.keySet(properties.getAllowedSubtitleKeys()), "副标题文案 key");
+        ServiceIcon icon = mediaValidator.validateIcon(cmd.getIcon());
+        ServiceTarget target = mediaValidator.validateTarget(cmd.getTarget());
+        String badge = ServiceGuard.optionalText(cmd.getBadge(), path + ".badge", 64);
+        boolean loginRequired = Boolean.TRUE.equals(cmd.getLoginRequired());
+        List<Map<String, Object>> conditions = conditionValidator.normalize(cmd.getConditions(),
+                path + ".conditions");
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("entryKey", entryKey);
+        snapshot.put("titleKey", titleKey);
+        snapshot.put("subtitleKey", subtitleKey);
+        snapshot.put("icon", icon.toView());
+        snapshot.put("target", target.toView());
+        snapshot.put("badge", badge);
+        snapshot.put("loginRequired", loginRequired);
+        ServicePageItem item = ServicePageItem.builder()
+                .itemId(ServiceIdGenerator.itemId())
+                .componentId(componentId)
+                .entryKey(entryKey)
+                .titleKey(titleKey)
+                .subtitleKey(subtitleKey)
+                .iconKind(icon.getKind())
+                .iconValue(icon.getValue())
+                .target(target)
+                .badge(badge)
+                .loginRequired(loginRequired)
+                .conditions(conditions)
+                .sortNo(cmd.getSortNo())
+                .displaySnapshot(snapshot)
+                .createBy(operator)
+                .createTime(now)
+                .modifyBy(operator)
+                .modifyTime(now)
+                .build();
+        return item.toBuilder().contentHash(ServiceContentHash.itemHash(item)).build();
+    }
+
+    private ServicePageItem buildBannerItem(String componentId, ServicePageSaveCmd.Item cmd,
+                                            String path, String operator, Instant now) {
+        if (cmd.getIcon() != null) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " SERVICE_BANNER 条目不支持 icon");
+        }
+        if (cmd.getSubtitleKey() != null && !cmd.getSubtitleKey().trim().isEmpty()) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " SERVICE_BANNER 条目不支持 subtitleKey");
+        }
+        if (cmd.getBadge() != null && !cmd.getBadge().trim().isEmpty()) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " SERVICE_BANNER 条目不支持 badge");
+        }
+        if (Boolean.TRUE.equals(cmd.getLoginRequired())) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " SERVICE_BANNER 条目不支持 loginRequired=true");
+        }
+        String entryKey = requireEntryKey(cmd.getEntryKey(), path);
+        String titleKey = optionalKey(cmd.getTitleKey(), path + ".titleKey",
+                properties.keySet(properties.getAllowedTitleKeys()), "标题文案 key");
+        String imageUrl = cmd.getImageUrl();
+        mediaValidator.validateAssetUrl(imageUrl, path + ".imageUrl");
+        imageUrl = imageUrl.trim();
+        ServiceTarget target = mediaValidator.validateTarget(cmd.getTarget());
+        List<Map<String, Object>> conditions = conditionValidator.normalize(cmd.getConditions(),
+                path + ".conditions");
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("entryKey", entryKey);
+        snapshot.put("titleKey", titleKey);
+        snapshot.put("imageUrl", imageUrl);
+        snapshot.put("target", target.toView());
+        ServicePageItem item = ServicePageItem.builder()
+                .itemId(ServiceIdGenerator.itemId())
+                .componentId(componentId)
+                .entryKey(entryKey)
+                .titleKey(titleKey)
+                .subtitleKey(null)
+                .iconKind(null)
+                .iconValue(null)
+                .target(target)
+                .badge(null)
+                .loginRequired(false)
+                .conditions(conditions)
+                .sortNo(cmd.getSortNo())
+                .displaySnapshot(snapshot)
+                .createBy(operator)
+                .createTime(now)
+                .modifyBy(operator)
+                .modifyTime(now)
+                .build();
+        return item.toBuilder().contentHash(ServiceContentHash.itemHash(item)).build();
+    }
+
+    private String requireEntryKey(String value, String path) {
+        String entryKey = ServiceGuard.requireText(value, path + ".entryKey", 64);
+        if (!properties.keySet(properties.getAllowedEntryKeys()).contains(entryKey)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".entryKey 不在白名单: " + entryKey);
+        }
+        return entryKey;
+    }
+
+    private String requireTitleKey(String value, String path) {
+        String titleKey = ServiceGuard.requireText(value, path, 64);
+        if (!properties.keySet(properties.getAllowedTitleKeys()).contains(titleKey)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " 不在文案 key 白名单: " + titleKey);
+        }
+        return titleKey;
+    }
+
+    private String optionalKey(String value, String path, Set<String> allowed, String label) {
+        String key = ServiceGuard.optionalText(value, path, 64);
+        if (key == null) {
+            return null;
+        }
+        if (!allowed.contains(key)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " 不在" + label + "白名单: " + key);
+        }
+        return key;
+    }
+
+    private Map<String, Object> normalizeConfig(ServiceComponentType type, Map<String, Object> raw,
+                                                String path) {
+        Map<String, Object> config = raw == null ? new LinkedHashMap<>() : new LinkedHashMap<>(raw);
+        Set<String> allowed = switch (type) {
+            case SERVICE_GRID -> GRID_CONFIG_KEYS;
+            case SERVICE_BANNER -> BANNER_CONFIG_KEYS;
+            case SERVICE_NOTICE -> NOTICE_CONFIG_KEYS;
+        };
+        for (String key : config.keySet()) {
+            if (!allowed.contains(key)) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        path + ".config 包含不支持的配置项: " + key);
+            }
+        }
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        switch (type) {
+            case SERVICE_GRID -> {
+                String titleKey = optionalKey(config.get("titleKey") == null
+                                ? null : String.valueOf(config.get("titleKey")),
+                        path + ".config.titleKey", properties.keySet(properties.getAllowedTitleKeys()), "标题文案 key");
+                if (titleKey != null) {
+                    normalized.put("titleKey", titleKey);
+                }
+                int columns = configInt(config.get("columns"), properties.getGridColumnsDefault(),
+                        path + ".config.columns");
+                if (columns < 2 || columns > 4) {
+                    throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                            path + ".config.columns 仅支持 2/3/4");
+                }
+                normalized.put("columns", columns);
+                Object rawStyle = config.get("style");
+                if (rawStyle != null && !String.valueOf(rawStyle).trim().isEmpty()) {
+                    String style = String.valueOf(rawStyle).trim().toUpperCase(Locale.ROOT);
+                    if (!properties.keySet(properties.getGridStyles()).contains(style)) {
+                        throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                path + ".config.style 不在白名单: " + rawStyle);
+                    }
+                    normalized.put("style", style);
+                }
+                if (config.containsKey("props") && config.get("props") != null) {
+                    if (!(config.get("props") instanceof Map<?, ?> props)) {
+                        throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                path + ".config.props 必须为对象");
+                    }
+                    Set<String> propKeys = properties.keySet(properties.getGridPropKeys());
+                    Map<String, Object> normalizedProps = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> entry : props.entrySet()) {
+                        String key = String.valueOf(entry.getKey());
+                        if (!propKeys.contains(key)) {
+                            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                    path + ".config.props 包含不支持的键: " + key);
+                        }
+                        Object value = entry.getValue();
+                        if (value != null && !(value instanceof String) && !(value instanceof Number)
+                                && !(value instanceof Boolean)) {
+                            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                    path + ".config.props." + key + " 仅支持标量值");
+                        }
+                        String text = value == null ? null : String.valueOf(value);
+                        if (text != null && text.length() > 128) {
+                            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                    path + ".config.props." + key + " 长度不得超过 128");
+                        }
+                        normalizedProps.put(key, value);
+                    }
+                    if (!normalizedProps.isEmpty()) {
+                        normalized.put("props", normalizedProps);
+                    }
+                }
+            }
+            case SERVICE_BANNER -> {
+                String titleKey = optionalKey(config.get("titleKey") == null
+                                ? null : String.valueOf(config.get("titleKey")),
+                        path + ".config.titleKey", properties.keySet(properties.getAllowedTitleKeys()), "标题文案 key");
+                if (titleKey != null) {
+                    normalized.put("titleKey", titleKey);
+                }
+                int interval = configInt(config.get("intervalSeconds"), properties.getBannerIntervalDefault(),
+                        path + ".config.intervalSeconds");
+                if (interval < properties.getBannerIntervalMin() || interval > properties.getBannerIntervalMax()) {
+                    throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                            path + ".config.intervalSeconds 仅支持 " + properties.getBannerIntervalMin()
+                                    + "～" + properties.getBannerIntervalMax() + " 秒");
+                }
+                normalized.put("intervalSeconds", interval);
+            }
+            case SERVICE_NOTICE -> {
+                String titleKey = requireTitleKey(config.get("titleKey") == null
+                        ? null : String.valueOf(config.get("titleKey")), path + ".config.titleKey");
+                String bodyKey = ServiceGuard.requireText(config.get("bodyKey") == null
+                        ? null : String.valueOf(config.get("bodyKey")), path + ".config.bodyKey", 512);
+                if (!properties.keySet(properties.getAllowedBodyKeys()).contains(bodyKey)) {
+                    throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                            path + ".config.bodyKey 不在文案 key 白名单: " + bodyKey);
+                }
+                normalized.put("titleKey", titleKey);
+                normalized.put("bodyKey", bodyKey);
+            }
+        }
+        return normalized;
+    }
+
+    private int configInt(Object value, int defaultValue, String path) {
+        if (value == null || (value instanceof String text && text.trim().isEmpty())) {
+            return defaultValue;
+        }
+        if (value instanceof Number number) {
+            if (number.doubleValue() != number.intValue()) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为整数");
+            }
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为整数");
+        }
+    }
+
+    /**
+     * 校验与物化结果
+     */
+    public static final class ValidatedContent {
+
+        private final List<Map<String, Object>> targeting;
+        private final List<ServiceComponentData> components;
+        private final String contentHash;
+
+        public ValidatedContent(List<Map<String, Object>> targeting,
+                                List<ServiceComponentData> components, String contentHash) {
+            this.targeting = targeting;
+            this.components = components;
+            this.contentHash = contentHash;
+        }
+
+        public List<Map<String, Object>> targeting() {
+            return targeting;
+        }
+
+        public List<ServiceComponentData> components() {
+            return components;
+        }
+
+        public String contentHash() {
+            return contentHash;
+        }
+    }
+}
