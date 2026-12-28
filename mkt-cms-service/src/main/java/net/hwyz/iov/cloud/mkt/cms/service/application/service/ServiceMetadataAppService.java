@@ -6,6 +6,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceConditionOperator;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceIconKind;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServicePublishType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceTargetType;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import org.springframework.stereotype.Service;
 
@@ -61,6 +62,8 @@ public class ServiceMetadataAppService {
         view.put("regionCodes", sorted(properties.getRegionCodes()));
         view.put("gridStyles", sorted(properties.getGridStyles()));
         view.put("gridPropKeys", sorted(properties.getGridPropKeys()));
+        // MKT-CMS-DSN-CR-014 §3：能源组件固定文案 key（不可配置为标题），与服务端校验同源
+        view.put("energyFixedTextKeys", new ArrayList<>(ServiceEnergyRules.FIXED_TEXT_KEYS));
 
         Map<String, Object> constraints = new LinkedHashMap<>();
         constraints.put("maxComponents", properties.getMaxComponents());
@@ -78,6 +81,15 @@ public class ServiceMetadataAppService {
         constraints.put("maxTargetingConditions", 20);
         constraints.put("targetingCacheTtlSeconds", properties.getTargeting().getCacheTtlSeconds());
         constraints.put("targetingBucketCount", properties.getTargeting().getBucketCount());
+        // MKT-CMS-DSN-CR-014 §3：能源组件约束与标题白名单（与 ServiceEnergyRules 同源）
+        Map<String, Object> energyRadiusMeters = new LinkedHashMap<>();
+        energyRadiusMeters.put("min", ServiceEnergyRules.RADIUS_MIN);
+        energyRadiusMeters.put("max", ServiceEnergyRules.RADIUS_MAX);
+        energyRadiusMeters.put("default", ServiceEnergyRules.RADIUS_DEFAULT);
+        constraints.put("energyRadiusMeters", energyRadiusMeters);
+        constraints.put("energySourceScopes", new ArrayList<>(ServiceEnergyRules.SOURCE_SCOPES));
+        constraints.put("energyOnlyAvailableDefault", ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT);
+        constraints.put("energyTitleKeys", new ArrayList<>(ServiceEnergyRules.TITLE_KEYS));
         view.put("constraints", constraints);
         return view;
     }

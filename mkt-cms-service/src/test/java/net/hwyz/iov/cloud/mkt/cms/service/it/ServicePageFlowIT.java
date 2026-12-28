@@ -727,6 +727,196 @@ class ServicePageFlowIT {
                 + " AND detail LIKE '%<p%'") == 0, "操作留痕不得包含正文");
     }
 
+    @Test
+    @DisplayName("MKT-CMS-DSN-CR-014：SERVICE_ENERGY 端到端（保存/缺省补齐/校验/预览/发布/手机无ETag/历史复制/回滚/定时/下线）")
+    void 能源组件端到端() throws Exception {
+        // 非法配置：radius 越界 / sourceScope 非法 / items 非空均 105024 且不静默纠正或清空
+        List<ServicePageSaveCmd.Component> badRadius = List.of(energyGrid(),
+                energyComponent(40, Map.of("radiusMeters", 99)));
+        ServiceException radiusError = assertThrows(ServiceException.class,
+                () -> saveDraft(0, List.of(), badRadius));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, radiusError.getErrorCode());
+        assertTrue(radiusError.getMessage().contains("radiusMeters"));
+
+        List<ServicePageSaveCmd.Component> badScope = List.of(energyGrid(),
+                energyComponent(40, Map.of("sourceScope", "MIXED")));
+        ServiceException scopeError = assertThrows(ServiceException.class,
+                () -> saveDraft(0, List.of(), badScope));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, scopeError.getErrorCode());
+
+        List<ServicePageSaveCmd.Component> badItems = List.of(energyGrid(),
+                ServicePageSaveCmd.Component.builder().type("SERVICE_ENERGY").sortNo(40)
+                        .config(Map.of("radiusMeters", 5000))
+                        .items(List.of(item("edit", 10, null))).build());
+        ServiceException itemsError = assertThrows(ServiceException.class,
+                () -> saveDraft(0, List.of(), badItems));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, itemsError.getErrorCode());
+        assertTrue(itemsError.getMessage().contains("items"));
+        assertEquals(0, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"));
+
+        // 草稿保存：显式边界值 + 缺省补齐（两个能源组件）
+        ServicePageData draft = saveDraft(0, List.of(), energyComponents());
+        assertEquals(1, draft.getPage().getLockVersion());
+        String draftPageId = draft.getPage().getPageId();
+        List<ServiceComponentData> saved = contentService.load(draftPageId);
+        assertEquals(3, saved.size());
+        Map<String, Object> explicit = saved.get(1).getComponent().getConfig();
+        assertEquals("service_energy_title", explicit.get("titleKey"));
+        assertEquals(true, explicit.get("visible"));
+        assertEquals(50000, explicit.get("radiusMeters"));
+        assertEquals(true, explicit.get("onlyAvailable"));
+        assertEquals("REAL", explicit.get("sourceScope"));
+        assertTrue(saved.get(1).getItems().isEmpty());
+        Map<String, Object> defaults = saved.get(2).getComponent().getConfig();
+        assertFalse(defaults.containsKey("titleKey"));
+        assertEquals(true, defaults.get("visible"));
+        assertEquals(5000, defaults.get("radiusMeters"));
+        assertEquals(false, defaults.get("onlyAvailable"));
+        assertEquals("ALL", defaults.get("sourceScope"));
+        assertTrue(saved.get(2).getItems().isEmpty());
+
+        // 已有草稿再保存非法 items -> 105024，既有草稿不被静默清空/改写
+        ServiceException existingBadItems = assertThrows(ServiceException.class,
+                () -> saveDraft(1, List.of(), badItems));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, existingBadItems.getErrorCode());
+        assertEquals(3, count("SELECT COUNT(*) FROM cms_service_page_component"));
+        assertEquals(1, count("SELECT COUNT(*) FROM cms_service_page_item"));
+
+        // 草稿预览：与手机契约同构、preview=true、不物化、不影响线上指针
+        ServicePageView preview = pageAppService.preview(draftPageId, Map.of(), Map.of());
+        assertEquals(true, preview.toView().get("preview"));
+        List<Map<String, Object>> previewComponents = components(preview.toView());
+        assertEquals("SERVICE_ENERGY", previewComponents.get(1).get("type"));
+        assertEquals(50000, previewComponents.get(1).get("radiusMeters"));
+        assertEquals("REAL", previewComponents.get(1).get("sourceScope"));
+        assertFalse(previewComponents.get(1).containsKey("items"));
+        assertEquals(0, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"
+                + " AND page_version > 0"));
+        assertNull(pageRepository.findCurrentPage(PAGE_CODE).orElse(null));
+        assertFalse(ServiceJson.write(preview.toView()).contains("conditions"));
+
+        // 发布 v1 后手机可见：含 SERVICE_ENERGY 无 ETag、If-None-Match 仍 200、Cache-Control no-cache
+        ServicePage v1 = publish("req-energy-1", null, 1, "IMMEDIATE", null, null);
+        assertEquals(v1.getPageId(), mobileQueryAppService.current(Map.of()).getReleaseId());
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
+                        new MobileServiceController(mobileQueryAppService))
+                .setControllerAdvice(new AgreementExceptionHandler())
+                .setMessageConverters(new JsonConverter())
+                .build();
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(header().string("Vary", org.hamcrest.Matchers.containsString("X-Account-Id")))
+                .andExpect(jsonPath("$.data.releaseId").value(v1.getPageId()))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_GRID"))
+                .andExpect(jsonPath("$.data.components[1].type").value("SERVICE_ENERGY"))
+                .andExpect(jsonPath("$.data.components[1].titleKey").value("service_energy_title"))
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(50000))
+                .andExpect(jsonPath("$.data.components[1].onlyAvailable").value(true))
+                .andExpect(jsonPath("$.data.components[1].sourceScope").value("REAL"))
+                .andExpect(jsonPath("$.data.components[1].visible").value(true))
+                .andExpect(jsonPath("$.data.components[1].sortNo").value(40))
+                .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist())
+                .andExpect(jsonPath("$.data.components[2].type").value("SERVICE_ENERGY"))
+                .andExpect(jsonPath("$.data.components[2].radiusMeters").value(5000))
+                .andExpect(jsonPath("$.data.components[2].onlyAvailable").value(false))
+                .andExpect(jsonPath("$.data.components[2].sourceScope").value("ALL"))
+                .andExpect(jsonPath("$.data.components[2].items").doesNotExist());
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"" + v1.getPageId() + "\""))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(jsonPath("$.data.releaseId").value(v1.getPageId()))
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(50000));
+
+        // 历史快照详情 + 复制为草稿（新 componentId、仅复制配置与空条目、不改历史/当前指针）
+        ServicePageData releaseDetail = pageAppService.releaseDetail(v1.getPageId());
+        assertEquals("SERVICE_ENERGY", releaseDetail.getComponents().get(1).getComponent()
+                .getComponentType().name());
+        List<String> releaseComponentIds = contentService.load(v1.getPageId()).stream()
+                .map(data -> data.getComponent().getComponentId()).toList();
+        ServicePageData copied = pageAppService.copyToDraft(v1.getPageId(), OPERATOR);
+        List<ServiceComponentData> copiedContent = contentService.load(copied.getPage().getPageId());
+        assertEquals(3, copiedContent.size());
+        assertEquals(50000, copiedContent.get(1).getComponent().getConfig().get("radiusMeters"));
+        assertEquals("REAL", copiedContent.get(1).getComponent().getConfig().get("sourceScope"));
+        assertTrue(copiedContent.get(1).getItems().isEmpty());
+        assertTrue(copiedContent.get(2).getItems().isEmpty());
+        assertEquals(5000, copiedContent.get(2).getComponent().getConfig().get("radiusMeters"));
+        assertFalse(releaseComponentIds.contains(copiedContent.get(1).getComponent().getComponentId()));
+        assertEquals(v1.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+        assertEquals(1, count("SELECT COUNT(*) FROM cms_service_page_operation WHERE action ="
+                + " 'COPY_TO_DRAFT' AND object_id = ?", v1.getPageId()));
+
+        // 历史非法草稿（能源组件被塞入条目）发布二次校验 105024，不得静默清空且整体回滚
+        String copiedEnergyId = copiedContent.get(1).getComponent().getComponentId();
+        jdbcTemplate.update("INSERT INTO cms_service_page_item (item_id, component_id, entry_key, title_key,"
+                + " target_type, login_required, sort_no, display_snapshot, create_time, modify_time)"
+                + " VALUES ('si_corrupt_energy', ?, 'edit', 'edit', 'NONE', 0, 10,"
+                + " JSON_OBJECT('entryKey', 'edit'), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))", copiedEnergyId);
+        ServiceException publishBad = assertThrows(ServiceException.class, () -> publish(
+                "req-energy-bad", v1.getPageId(), copied.getPage().getLockVersion(),
+                "IMMEDIATE", null, null));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, publishBad.getErrorCode());
+        assertTrue(publishBad.getMessage().contains("items"));
+        assertEquals(1, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"
+                + " AND page_version > 0"));
+        assertEquals(v1.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+        assertEquals(1, count("SELECT COUNT(*) FROM cms_service_page_item WHERE item_id ="
+                + " 'si_corrupt_energy'"));
+        jdbcTemplate.update("DELETE FROM cms_service_page_item WHERE item_id = 'si_corrupt_energy'");
+
+        // 发布 v2，再回滚：复制 v1 为新草稿并发布 v3，线上恢复 v1 能源配置
+        ServicePage v2 = publish("req-energy-2", v1.getPageId(), copied.getPage().getLockVersion(),
+                "IMMEDIATE", null, null);
+        assertEquals(2, v2.getPageVersion());
+        ServicePageData rollbackDraft = pageAppService.copyToDraft(v1.getPageId(), OPERATOR);
+        ServicePage v3 = publish("req-energy-rollback", v2.getPageId(),
+                rollbackDraft.getPage().getLockVersion(), "IMMEDIATE", null, null);
+        assertEquals(3, v3.getPageVersion());
+        ServicePageView afterRollback = mobileQueryAppService.current(Map.of());
+        assertEquals(v3.getPageId(), afterRollback.getReleaseId());
+        assertEquals(50000, components(afterRollback.toView()).get(1).get("radiusMeters"));
+
+        // 定时发布与取消沿用既有治理（唯一待生效、当前不变）
+        ServicePage scheduled = publish("req-energy-sched", v3.getPageId(),
+                rollbackDraft.getPage().getLockVersion(), "SCHEDULED",
+                Instant.now().plus(3600, ChronoUnit.SECONDS), null);
+        assertEquals(ServicePageStatus.SCHEDULED, scheduled.getStatus());
+        assertEquals(v3.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+        ServicePage canceled = publishAppService.cancelSchedule(PAGE_CODE, OPERATOR);
+        assertEquals(ServicePageStatus.CANCELED, canceled.getStatus());
+        assertEquals(v3.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+
+        // 立即下线：手机 105025，历史保留
+        ServicePage offline = publishAppService.offline(PAGE_CODE, OPERATOR, null, "req-energy-off");
+        assertEquals(v3.getPageId(), offline.getPageId());
+        assertEquals(ServicePageStatus.OFFLINE, offline.getStatus());
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value(105025));
+    }
+
+    private ServicePageSaveCmd.Component energyGrid() {
+        return grid(10, "convenient_service", 4, List.of(item("roadside_assistance", 10, null)));
+    }
+
+    private ServicePageSaveCmd.Component energyComponent(int sortNo, Map<String, Object> config) {
+        return ServicePageSaveCmd.Component.builder()
+                .type("SERVICE_ENERGY").sortNo(sortNo).config(config).build();
+    }
+
+    private List<ServicePageSaveCmd.Component> energyComponents() {
+        return List.of(
+                energyGrid(),
+                energyComponent(40, Map.of("titleKey", "service_energy_title", "visible", true,
+                        "radiusMeters", 50000, "onlyAvailable", true, "sourceScope", "REAL")),
+                energyComponent(50, Map.of()));
+    }
+
     private ServicePageData saveDraft(int lockVersion, List<Map<String, Object>> targeting,
                                       List<ServicePageSaveCmd.Component> components) {
         return pageAppService.save(ServicePageSaveCmd.builder()

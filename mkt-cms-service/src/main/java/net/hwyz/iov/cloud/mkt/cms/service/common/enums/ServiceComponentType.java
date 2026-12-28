@@ -6,7 +6,8 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
 /**
  * 服务页组件类型注册表（独立命名空间，与探索页组件类型无关）。
  * <p>
- * MKT-CMS-DSN-CR-013 §27.3 / D-032-3：首期仅开放受控注册表内三类组件，
+ * MKT-CMS-DSN-CR-013 §27.3 / D-032-3：受控注册表组件；
+ * MKT-CMS-DSN-CR-014 §2：追加动态零条目组件 SERVICE_ENERGY。
  * 不支持可执行任意脚本或任意嵌套的低代码组件。
  *
  * @author hwyz_leo
@@ -26,24 +27,29 @@ public enum ServiceComponentType {
     /**
      * 服务公告（纯静态 titleKey + bodyKey，无 items）
      */
-    SERVICE_NOTICE;
+    SERVICE_NOTICE,
 
     /**
-     * 是否必须为空条目（公告纯静态，不支持实时数据源）
+     * 能源服务（动态组件，零条目；组件层平铺受控配置，能源数据由端侧直连能源域）
+     */
+    SERVICE_ENERGY;
+
+    /**
+     * 是否必须为空条目（公告纯静态、能源动态组件均不支持条目）
      *
      * @return true 表示禁止条目
      */
     public boolean zeroItem() {
-        return this == SERVICE_NOTICE;
+        return this == SERVICE_NOTICE || this == SERVICE_ENERGY;
     }
 
     /**
-     * 是否为动态数据组件（本期无动态组件，预留 seam；含动态标记时禁用 ETag/304）
+     * 是否为动态数据组件（含动态标记时禁用 ETag/304，始终 200）
      *
-     * @return false 表示本期均为静态组件
+     * @return true 表示动态组件
      */
     public boolean dynamic() {
-        return false;
+        return this == SERVICE_ENERGY;
     }
 
     /**

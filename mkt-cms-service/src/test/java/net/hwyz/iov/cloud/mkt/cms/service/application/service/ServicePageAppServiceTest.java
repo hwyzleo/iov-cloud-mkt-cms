@@ -1,10 +1,14 @@
 package net.hwyz.iov.cloud.mkt.cms.service.application.service;
 
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ServicePageSaveCmd;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServicePageStatus;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePage;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageView;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTargetingContext;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ServicePageCurrentRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ServicePageOperationRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ServicePageRepository;
@@ -18,13 +22,19 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -95,6 +105,46 @@ class ServicePageAppServiceTest {
         ServiceException copyDraft = assertThrows(ServiceException.class,
                 () -> service.copyToDraft("sp_1", "tester"));
         assertEquals(ServiceErrorCode.SERVICE_PAGE_NOT_FOUND, copyDraft.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("能源组件草稿预览与手机契约同构且不物化：不改草稿/不写组件条目/不触碰线上指针")
+    void 能源草稿预览不物化() {
+        ServicePage draft = ServicePage.builder().pageId("sp_energy").pageCode("SERVICE")
+                .pageVersion(0).status(ServicePageStatus.DRAFT).lockVersion(1)
+                .targeting(List.of()).build();
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("titleKey", "service_energy_title");
+        config.put("visible", true);
+        config.put("radiusMeters", 5000);
+        config.put("onlyAvailable", false);
+        config.put("sourceScope", "ALL");
+        ServicePageComponent energy = ServicePageComponent.builder()
+                .componentId("sc_energy").pageId("sp_energy")
+                .componentType(ServiceComponentType.SERVICE_ENERGY).sortNo(40)
+                .config(config).conditions(List.of()).build();
+        when(pageRepository.findById("sp_energy")).thenReturn(Optional.of(draft));
+        when(pageRepository.listComponents("sp_energy")).thenReturn(List.of(energy));
+        when(pageRepository.listItems("sc_energy")).thenReturn(List.of());
+        when(contextResolver.resolve(anyMap(), anyMap())).thenReturn(ServiceTargetingContext.empty());
+
+        ServicePageView preview = service.preview("sp_energy", Map.of(), Map.of());
+        Map<String, Object> view = preview.toView();
+        assertEquals(true, view.get("preview"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> energyView = ((List<Map<String, Object>>) view.get("components")).get(0);
+        assertEquals("SERVICE_ENERGY", energyView.get("type"));
+        assertEquals(5000, energyView.get("radiusMeters"));
+        assertEquals(false, energyView.get("onlyAvailable"));
+        assertEquals("ALL", energyView.get("sourceScope"));
+        assertEquals("service_energy_title", energyView.get("titleKey"));
+        assertEquals(true, energyView.get("visible"));
+        assertFalse(energyView.containsKey("items"));
+        verify(pageRepository, never()).insertComponent(any());
+        verify(pageRepository, never()).insertItem(any());
+        verify(pageRepository, never()).updateDraft(any(), anyInt());
+        verify(pageRepository, never()).deletePageContent(any());
+        verify(currentRepository, never()).switchPointer(any(), anyInt(), any(), any());
     }
 
     @Test

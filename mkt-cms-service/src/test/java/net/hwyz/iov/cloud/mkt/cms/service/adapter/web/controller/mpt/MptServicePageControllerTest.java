@@ -233,7 +233,7 @@ class MptServicePageControllerTest {
         Map<String, Object> metadata = metadataAppService.metadata();
         assertEquals(1, metadata.get("schemaVersion"));
         assertEquals("SERVICE", metadata.get("pageCode"));
-        assertEquals(List.of("SERVICE_GRID", "SERVICE_BANNER", "SERVICE_NOTICE"),
+        assertEquals(List.of("SERVICE_GRID", "SERVICE_BANNER", "SERVICE_NOTICE", "SERVICE_ENERGY"),
                 metadata.get("componentTypes"));
         assertEquals(List.of("NATIVE", "H5", "NONE"), metadata.get("targetTypes"));
         assertEquals(List.of("IMMEDIATE", "SCHEDULED"), metadata.get("publishTypes"));
@@ -305,6 +305,23 @@ class MptServicePageControllerTest {
         assertEquals(10, constraints.get("bannerIntervalSecondsMax"));
         assertEquals(5, constraints.get("bannerIntervalSecondsDefault"));
         assertEquals(100, constraints.get("targetingBucketCount"));
+        // MKT-CMS-DSN-CR-014 §3：能源组件约束与文案 key 白名单
+        Map<String, Object> energyRadius = new LinkedHashMap<>();
+        energyRadius.put("min", 100);
+        energyRadius.put("max", 50000);
+        energyRadius.put("default", 5000);
+        assertEquals(energyRadius, constraints.get("energyRadiusMeters"));
+        assertEquals(List.of("ALL", "REAL", "SIMULATED"), constraints.get("energySourceScopes"));
+        assertEquals(false, constraints.get("energyOnlyAvailableDefault"));
+        assertEquals(List.of("service_energy_title"), constraints.get("energyTitleKeys"));
+        assertEquals(List.of("service_energy_empty", "service_energy_no_available",
+                "service_energy_error", "service_energy_simulated", "service_energy_more"),
+                metadata.get("energyFixedTextKeys"));
+        List<String> allEnergyKeys = new java.util.ArrayList<>();
+        allEnergyKeys.addAll((List<String>) constraints.get("energyTitleKeys"));
+        allEnergyKeys.addAll((List<String>) metadata.get("energyFixedTextKeys"));
+        assertEquals(6, new java.util.LinkedHashSet<>(allEnergyKeys).size());
+        assertEquals(6, allEnergyKeys.size());
         String json = JsonTestSupport.objectMapper().valueToTree(metadata).toString();
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("能源服务"));
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("售后服务"));

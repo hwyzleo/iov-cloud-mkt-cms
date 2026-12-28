@@ -2,12 +2,14 @@ package net.hwyz.iov.cloud.mkt.cms.service.application.service;
 
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ServiceComponentData;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.util.ServiceIdGenerator;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ServicePageRepository;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceConditionMatcher;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTargetingContext;
 import org.springframework.stereotype.Service;
 
@@ -90,27 +92,41 @@ public class ServicePageContentService {
         List<net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceComponentView> components = new ArrayList<>();
         for (ServiceComponentData data : content) {
             ServicePageComponent component = data.getComponent();
-            boolean visible = ServiceConditionMatcher.matches(component.getConditions(), safeContext);
+            Map<String, Object> config = component.configView();
+            boolean conditionMatched = ServiceConditionMatcher.matches(component.getConditions(), safeContext);
+            boolean energy = component.getComponentType() == ServiceComponentType.SERVICE_ENERGY;
+            // 能源组件配置层可见开关仅作为服务端求值基础值，仍与定向条件取交集；不下发 conditions
+            boolean visible = energy
+                    ? conditionMatched && configBoolean(config.get("visible"), ServiceEnergyRules.VISIBLE_DEFAULT)
+                    : conditionMatched;
             List<Map<String, Object>> items = new ArrayList<>();
-            for (ServicePageItem item : data.getItems()) {
-                if (!ServiceConditionMatcher.matches(item.getConditions(), safeContext)) {
-                    continue;
+            if (!energy) {
+                for (ServicePageItem item : data.getItems()) {
+                    if (!ServiceConditionMatcher.matches(item.getConditions(), safeContext)) {
+                        continue;
+                    }
+                    items.add(itemView(component, item));
                 }
-                items.add(itemView(component, item));
             }
             components.add(net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceComponentView.builder()
                     .type(component.getComponentType() == null ? null : component.getComponentType().name())
                     .componentId(component.getComponentId())
                     .sortNo(component.getSortNo())
-                    .titleKey(configText(component.configView(), "titleKey"))
-                    .style(configText(component.configView(), "style"))
-                    .columns(component.getComponentType() == null ? null
-                            : configInteger(component.configView(), "columns",
+                    .titleKey(configText(config, "titleKey"))
+                    .style(energy ? null : configText(config, "style"))
+                    .columns(component.getComponentType() == null || energy ? null
+                            : configInteger(config, "columns",
                             component.getComponentType().name().equals("SERVICE_GRID") ? 4 : null))
-                    .intervalSeconds(configInteger(component.configView(), "intervalSeconds",
-                            component.getComponentType() != null
-                                    && component.getComponentType().name().equals("SERVICE_BANNER") ? 5 : null))
-                    .bodyKey(configText(component.configView(), "bodyKey"))
+                    .intervalSeconds(configInteger(config, "intervalSeconds",
+                            component.getComponentType() == ServiceComponentType.SERVICE_BANNER ? 5 : null))
+                    .bodyKey(energy ? null : configText(config, "bodyKey"))
+                    .radiusMeters(energy
+                            ? configInteger(config, "radiusMeters", ServiceEnergyRules.RADIUS_DEFAULT) : null)
+                    .onlyAvailable(energy
+                            ? configBoolean(config.get("onlyAvailable"),
+                            ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT) : null)
+                    .sourceScope(energy ? configTextOrDefault(config.get("sourceScope"),
+                            ServiceEnergyRules.SOURCE_SCOPE_DEFAULT) : null)
                     .visible(visible)
                     .items(items)
                     .build());
@@ -157,6 +173,26 @@ public class ServicePageContentService {
     private String configText(Map<String, Object> config, String key) {
         Object value = config.get(key);
         return value == null ? null : String.valueOf(value);
+    }
+
+    private String configTextOrDefault(Object value, String defaultValue) {
+        return value == null || String.valueOf(value).trim().isEmpty()
+                ? defaultValue : String.valueOf(value);
+    }
+
+    private boolean configBoolean(Object value, boolean defaultValue) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value instanceof String text) {
+            if ("true".equalsIgnoreCase(text.trim())) {
+                return true;
+            }
+            if ("false".equalsIgnoreCase(text.trim())) {
+                return false;
+            }
+        }
+        return defaultValue;
     }
 
     private Integer configInteger(Map<String, Object> config, String key, Integer defaultValue) {

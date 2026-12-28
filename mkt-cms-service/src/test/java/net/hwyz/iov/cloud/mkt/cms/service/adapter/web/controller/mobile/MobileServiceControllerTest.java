@@ -127,6 +127,79 @@ class MobileServiceControllerTest {
     }
 
     @Test
+    @DisplayName("含 SERVICE_ENERGY 页面为动态页：无 ETag、忽略 If-None-Match 始终 200、保留 no-cache")
+    void 能源动态页无ETag始终200() throws Exception {
+        ServiceComponentView energy = ServiceComponentView.builder()
+                .type("SERVICE_ENERGY").componentId("sc_energy").sortNo(40)
+                .titleKey("service_energy_title").radiusMeters(5000)
+                .onlyAvailable(false).sourceScope("ALL").visible(true)
+                .items(List.of()).build();
+        ServiceComponentView grid = ServiceComponentView.builder()
+                .type("SERVICE_GRID").componentId("sc_grid").sortNo(10)
+                .titleKey("convenient_service").style("ICON_GRID").columns(4).visible(true)
+                .items(List.of()).build();
+        ServicePageView page = ServicePageView.builder()
+                .pageCode("SERVICE").releaseId("sr_energy")
+                .publishedAt("2026-12-28T10:00:00Z")
+                .components(List.of(grid, energy)).build();
+        when(mobileQueryAppService.current(anyMap())).thenReturn(page);
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"sr_energy\""))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(header().string("Vary",
+                        org.hamcrest.Matchers.containsString("X-Account-Id")))
+                .andExpect(jsonPath("$.data.releaseId").value("sr_energy"))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_GRID"))
+                .andExpect(jsonPath("$.data.components[1].type").value("SERVICE_ENERGY"))
+                .andExpect(jsonPath("$.data.components[1].componentId").value("sc_energy"))
+                .andExpect(jsonPath("$.data.components[1].titleKey").value("service_energy_title"))
+                .andExpect(jsonPath("$.data.components[1].sortNo").value(40))
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(5000))
+                .andExpect(jsonPath("$.data.components[1].onlyAvailable").value(false))
+                .andExpect(jsonPath("$.data.components[1].sourceScope").value("ALL"))
+                .andExpect(jsonPath("$.data.components[1].visible").value(true))
+                .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist());
+
+        // 未携带 If-None-Match 同样 200 且无 ETag
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(5000));
+    }
+
+    @Test
+    @DisplayName("未知组件类型容错：不影响已知组件、不误判动态页、不崩溃")
+    void 未知组件类型容错() throws Exception {
+        ServiceComponentView unknown = ServiceComponentView.builder()
+                .type("SERVICE_FUTURE").componentId("sc_future").sortNo(50)
+                .titleKey("future_title").visible(true).items(List.of()).build();
+        ServiceComponentView grid = ServiceComponentView.builder()
+                .type("SERVICE_GRID").componentId("sc_grid").sortNo(10)
+                .titleKey("convenient_service").columns(4).visible(true).items(List.of()).build();
+        ServicePageView page = ServicePageView.builder()
+                .pageCode("SERVICE").releaseId("sr_future")
+                .publishedAt("2026-12-28T10:00:00Z")
+                .components(List.of(grid, unknown)).build();
+        when(mobileQueryAppService.current(anyMap())).thenReturn(page);
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"sr_future\""))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_GRID"))
+                .andExpect(jsonPath("$.data.components[0].columns").value(4))
+                .andExpect(jsonPath("$.data.components[1].type").value("SERVICE_FUTURE"))
+                .andExpect(jsonPath("$.data.components[1].componentId").value("sc_future"));
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"sr_future\""))
+                .andExpect(status().isNotModified());
+    }
+
+    @Test
     @DisplayName("服务域错误码 105024～105030 HTTP 映射与统一 ApiResponse 包络")
     void 错误码映射() throws Exception {
         assertError(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, 400);

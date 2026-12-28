@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +37,21 @@ public class ServiceComponentView {
 
     private String bodyKey;
 
+    /**
+     * 能源组件搜索半径（米，SERVICE_ENERGY 专用）
+     */
+    private Integer radiusMeters;
+
+    /**
+     * 能源组件是否仅展示可用站点（SERVICE_ENERGY 专用）
+     */
+    private Boolean onlyAvailable;
+
+    /**
+     * 能源组件数据来源范围（SERVICE_ENERGY 专用）
+     */
+    private String sourceScope;
+
     private boolean visible;
 
     private List<Map<String, Object>> items;
@@ -51,6 +67,16 @@ public class ServiceComponentView {
         view.put("type", type);
         view.put("sortNo", sortNo);
         view.put("titleKey", titleKey);
+        if ("SERVICE_ENERGY".equals(type)) {
+            // MKT-CMS-DSN-CR-014 §4：组件层平铺字段、零条目无 items，绝不下发 conditions
+            view.put("radiusMeters", radiusMeters == null ? ServiceEnergyRules.RADIUS_DEFAULT : radiusMeters);
+            view.put("onlyAvailable", onlyAvailable == null
+                    ? ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT : onlyAvailable);
+            view.put("sourceScope", sourceScope == null
+                    ? ServiceEnergyRules.SOURCE_SCOPE_DEFAULT : sourceScope);
+            view.put("visible", visible);
+            return view;
+        }
         if ("SERVICE_GRID".equals(type)) {
             view.put("style", style);
             view.put("columns", columns);

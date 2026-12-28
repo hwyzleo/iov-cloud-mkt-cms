@@ -16,6 +16,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTarget;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceConditionValidator;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceContentHash;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceMediaValidator;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import org.springframework.stereotype.Service;
@@ -46,6 +47,8 @@ public class ServicePageValidator {
     private static final Set<String> GRID_CONFIG_KEYS = Set.of("titleKey", "columns", "style", "props");
     private static final Set<String> BANNER_CONFIG_KEYS = Set.of("titleKey", "intervalSeconds");
     private static final Set<String> NOTICE_CONFIG_KEYS = Set.of("titleKey", "bodyKey");
+    private static final Set<String> ENERGY_CONFIG_KEYS = Set.of("titleKey", "visible", "radiusMeters",
+            "onlyAvailable", "sourceScope");
 
     private final ServiceProperties properties;
     private final ServiceMediaValidator mediaValidator;
@@ -183,7 +186,7 @@ public class ServicePageValidator {
         if (type.zeroItem()) {
             if (!inputs.isEmpty()) {
                 throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
-                        path + " 为纯静态组件，items 必须为空");
+                        path + " 组件不支持 items，items 必须为空");
             }
             return new ArrayList<>();
         }
@@ -356,6 +359,7 @@ public class ServicePageValidator {
             case SERVICE_GRID -> GRID_CONFIG_KEYS;
             case SERVICE_BANNER -> BANNER_CONFIG_KEYS;
             case SERVICE_NOTICE -> NOTICE_CONFIG_KEYS;
+            case SERVICE_ENERGY -> ENERGY_CONFIG_KEYS;
         };
         for (String key : config.keySet()) {
             if (!allowed.contains(key)) {
@@ -447,8 +451,93 @@ public class ServicePageValidator {
                 normalized.put("titleKey", titleKey);
                 normalized.put("bodyKey", bodyKey);
             }
+            case SERVICE_ENERGY -> normalizeEnergyConfig(config, path, normalized);
         }
         return normalized;
+    }
+
+    /**
+     * 能源服务组件受控配置校验与缺省补齐（MKT-CMS-DSN-CR-014 §2）。
+     * <p>
+     * 缺省值仅在字段缺失或为 null 时补齐；任何非法/越界取值直接 105024，不静默纠正。
+     *
+     * @param config     原始配置
+     * @param path       错误路径
+     * @param normalized 规范化输出
+     */
+    private void normalizeEnergyConfig(Map<String, Object> config, String path,
+                                       Map<String, Object> normalized) {
+        String titleKey = optionalKey(config.get("titleKey") == null
+                        ? null : String.valueOf(config.get("titleKey")),
+                path + ".config.titleKey", Set.copyOf(ServiceEnergyRules.TITLE_KEYS), "能源组件标题文案 key");
+        if (titleKey != null) {
+            normalized.put("titleKey", titleKey);
+        }
+        normalized.put("visible", energyBoolean(config.get("visible"),
+                ServiceEnergyRules.VISIBLE_DEFAULT, path + ".config.visible"));
+        int radius = energyInt(config.get("radiusMeters"), ServiceEnergyRules.RADIUS_DEFAULT,
+                path + ".config.radiusMeters");
+        if (radius < ServiceEnergyRules.RADIUS_MIN || radius > ServiceEnergyRules.RADIUS_MAX) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".config.radiusMeters 必须在 " + ServiceEnergyRules.RADIUS_MIN + "～"
+                            + ServiceEnergyRules.RADIUS_MAX + " 米之间");
+        }
+        normalized.put("radiusMeters", radius);
+        normalized.put("onlyAvailable", energyBoolean(config.get("onlyAvailable"),
+                ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT, path + ".config.onlyAvailable"));
+        normalized.put("sourceScope", energySourceScope(config.get("sourceScope"),
+                path + ".config.sourceScope"));
+    }
+
+    private boolean energyBoolean(Object value, boolean defaultValue, String path) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为布尔值");
+    }
+
+    private String energySourceScope(Object value, String path) {
+        if (value == null) {
+            return ServiceEnergyRules.SOURCE_SCOPE_DEFAULT;
+        }
+        if (!(value instanceof String text)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " 必须为字符串枚举: " + ServiceEnergyRules.SOURCE_SCOPES);
+        }
+        String normalized = text.trim().toUpperCase(Locale.ROOT);
+        if (!ServiceEnergyRules.SOURCE_SCOPES.contains(normalized)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + " 仅支持 " + ServiceEnergyRules.SOURCE_SCOPES + ": " + text);
+        }
+        return normalized;
+    }
+
+    /**
+     * 严格整数解析：仅缺失/null 时取缺省；非整数（含小数/字符串非数字/其他类型）直接 105024。
+     */
+    private int energyInt(Object value, int defaultValue, String path) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value instanceof Number number) {
+            double asDouble = number.doubleValue();
+            if (Double.isNaN(asDouble) || Double.isInfinite(asDouble)
+                    || asDouble != number.intValue()) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为整数");
+            }
+            return number.intValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Integer.parseInt(text.trim());
+            } catch (NumberFormatException e) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为整数");
+            }
+        }
+        throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为整数");
     }
 
     private int configInt(Object value, int defaultValue, String path) {
