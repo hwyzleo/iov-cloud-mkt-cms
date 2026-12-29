@@ -161,6 +161,9 @@ class MobileServiceControllerTest {
                 .andExpect(jsonPath("$.data.components[1].onlyAvailable").value(false))
                 .andExpect(jsonPath("$.data.components[1].sourceScope").value("ALL"))
                 .andExpect(jsonPath("$.data.components[1].visible").value(true))
+                .andExpect(jsonPath("$.data.components[1].mapTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[1].stationTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[1].moreTarget.type").value("NONE"))
                 .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
                 .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist());
 
@@ -169,6 +172,46 @@ class MobileServiceControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("ETag"))
                 .andExpect(jsonPath("$.data.components[1].radiusMeters").value(5000));
+    }
+
+    @Test
+    @DisplayName("能源组件三跳转位契约：电话端平铺输出必要字段且无 items/conditions/targeting")
+    void 能源组件三跳转位契约() throws Exception {
+        Map<String, Object> mapTarget = new LinkedHashMap<>();
+        mapTarget.put("type", "H5");
+        mapTarget.put("url", "https://h5.example/map?from=energy");
+        mapTarget.put("extra", "should-not-leak");
+        ServiceComponentView energy = ServiceComponentView.builder()
+                .type("SERVICE_ENERGY").componentId("sc_energy").sortNo(40)
+                .titleKey("service_energy_title").radiusMeters(5000)
+                .onlyAvailable(false).sourceScope("ALL").visible(true)
+                .mapTarget(mapTarget)
+                .stationTarget(new LinkedHashMap<>(Map.of("type", "NATIVE",
+                        "routeCode", "service.route",
+                        "params", Map.of("stationId", "configured-id"))))
+                .moreTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .items(List.of()).build();
+        ServicePageView page = ServicePageView.builder()
+                .pageCode("SERVICE").releaseId("sr_energy_targets")
+                .publishedAt("2026-12-28T10:00:00Z")
+                .components(List.of(energy)).build();
+        when(mobileQueryAppService.current(anyMap())).thenReturn(page);
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.components[0].mapTarget.type").value("H5"))
+                .andExpect(jsonPath("$.data.components[0].mapTarget.url")
+                        .value("https://h5.example/map?from=energy"))
+                .andExpect(jsonPath("$.data.components[0].mapTarget.extra").doesNotExist())
+                .andExpect(jsonPath("$.data.components[0].stationTarget.type").value("NATIVE"))
+                .andExpect(jsonPath("$.data.components[0].stationTarget.routeCode").value("service.route"))
+                .andExpect(jsonPath("$.data.components[0].stationTarget.params.stationId")
+                        .value("configured-id"))
+                .andExpect(jsonPath("$.data.components[0].moreTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[0].moreTarget.url").doesNotExist())
+                .andExpect(jsonPath("$.data.components[0].items").doesNotExist())
+                .andExpect(jsonPath("$.data.components[0].conditions").doesNotExist())
+                .andExpect(jsonPath("$.data.targeting").doesNotExist());
     }
 
     @Test

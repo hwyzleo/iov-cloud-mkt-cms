@@ -119,6 +119,9 @@ class ServicePageAppServiceTest {
         config.put("radiusMeters", 5000);
         config.put("onlyAvailable", false);
         config.put("sourceScope", "ALL");
+        config.put("mapTarget", Map.of("type", "H5", "url", "https://h5.example/map?from=energy"));
+        config.put("stationTarget", Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-id")));
         ServicePageComponent energy = ServicePageComponent.builder()
                 .componentId("sc_energy").pageId("sp_energy")
                 .componentType(ServiceComponentType.SERVICE_ENERGY).sortNo(40)
@@ -139,7 +142,14 @@ class ServicePageAppServiceTest {
         assertEquals("ALL", energyView.get("sourceScope"));
         assertEquals("service_energy_title", energyView.get("titleKey"));
         assertEquals(true, energyView.get("visible"));
+        assertEquals(Map.of("type", "H5", "url", "https://h5.example/map?from=energy"),
+                energyView.get("mapTarget"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-id")), energyView.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), energyView.get("moreTarget"));
         assertFalse(energyView.containsKey("items"));
+        assertFalse(energyView.containsKey("conditions"));
+        assertFalse(energyView.containsKey("targeting"));
         verify(pageRepository, never()).insertComponent(any());
         verify(pageRepository, never()).insertItem(any());
         verify(pageRepository, never()).updateDraft(any(), anyInt());

@@ -51,6 +51,8 @@ class ServiceEnergyComponentTest {
         properties = new ServiceProperties();
         properties.setAllowedAssetHosts(List.of("assets.example"));
         properties.setAllowedH5Origins(List.of("https://h5.example"));
+        properties.setNativeRouteCodes(List.of("service.route", "energy.location"));
+        properties.setNativeParamKeys(List.of("id", "stationId", "from"));
         ServiceMediaValidator media = new ServiceMediaValidator(
                 new HashSet<>(properties.getAllowedAssetHosts()),
                 new HashSet<>(properties.getAllowedH5Origins()),
@@ -75,6 +77,9 @@ class ServiceEnergyComponentTest {
         assertEquals(5000, normalized.get("radiusMeters"));
         assertEquals(false, normalized.get("onlyAvailable"));
         assertEquals("ALL", normalized.get("sourceScope"));
+        assertEquals(Map.of("type", "NONE"), normalized.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), normalized.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), normalized.get("moreTarget"));
         assertTrue(content.components().get(1).getItems().isEmpty());
 
         // 空 config / null config 同样补齐缺省
@@ -86,6 +91,9 @@ class ServiceEnergyComponentTest {
         assertEquals("ALL", emptyConfig.get("sourceScope"));
         assertEquals(false, emptyConfig.get("onlyAvailable"));
         assertEquals(true, emptyConfig.get("visible"));
+        assertEquals(Map.of("type", "NONE"), emptyConfig.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), emptyConfig.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), emptyConfig.get("moreTarget"));
     }
 
     @Test
@@ -271,12 +279,253 @@ class ServiceEnergyComponentTest {
     }
 
     @Test
-    @DisplayName("能源组件可与其他组件同页并参与内容哈希；配置变化改变哈希")
+    @DisplayName("能源组件可与其他组件同页并参与内容哈希；配置变化（含三个跳转位）改变哈希")
     void 能量组件哈希() {
         String hash1 = validate(configOf("service_energy_title", 5000, false, "ALL", true)).contentHash();
         String hash2 = validate(configOf("service_energy_title", 5000, true, "REAL", true)).contentHash();
         assertEquals(64, hash1.length());
         assertFalse(hash1.equals(hash2));
+
+        // 缺失与显式 NONE 归一后同哈希
+        Map<String, Object> explicitNone = configOf("service_energy_title", 5000, false, "ALL", true);
+        explicitNone.put("mapTarget", Map.of("type", "NONE"));
+        explicitNone.put("stationTarget", Map.of("type", "NONE"));
+        explicitNone.put("moreTarget", Map.of("type", "NONE"));
+        assertEquals(hash1, validate(explicitNone).contentHash());
+
+        Map<String, Object> h5 = configOf("service_energy_title", 5000, false, "ALL", true);
+        h5.put("mapTarget", target("H5", "https://h5.example/map?from=energy"));
+        String hashH5 = validate(h5).contentHash();
+        assertFalse(hash1.equals(hashH5));
+
+        Map<String, Object> nativeTarget = configOf("service_energy_title", 5000, false, "ALL", true);
+        nativeTarget.put("stationTarget", nativeTarget("service.route", Map.of("stationId", "S1")));
+        String hashNative = validate(nativeTarget).contentHash();
+        assertFalse(hash1.equals(hashNative));
+        assertFalse(hashH5.equals(hashNative));
+    }
+
+    @Test
+    @DisplayName("三个跳转位缺省/null/{type:NONE} 归一 NONE；保存与发布二次校验幂等且旧配置容错")
+    void 三个跳转位缺省归一与发布二次校验() {
+        Map<String, Object> missing = configOf(null, 5000, false, "ALL", true);
+        assertAllNone(energyConfig(validate(missing)));
+
+        Map<String, Object> nulls = configOf(null, 5000, false, "ALL", true);
+        nulls.put("mapTarget", null);
+        nulls.put("stationTarget", null);
+        nulls.put("moreTarget", null);
+        assertAllNone(energyConfig(validate(nulls)));
+
+        Map<String, Object> explicit = configOf(null, 5000, false, "ALL", true);
+        explicit.put("mapTarget", Map.of("type", "NONE"));
+        explicit.put("stationTarget", Map.of("type", "NONE"));
+        explicit.put("moreTarget", Map.of("type", "NONE"));
+        Map<String, Object> explicitNormalized = energyConfig(validate(explicit));
+        assertAllNone(explicitNormalized);
+        assertEquals(List.of("type"), List.copyOf(((Map<?, ?>) explicitNormalized.get("mapTarget")).keySet()));
+
+        // 发布二次校验：归一后的持久化配置再次解析幂等，目标原样保留
+        Map<String, Object> configured = configOf("service_energy_title", 5000, false, "ALL", true);
+        configured.put("mapTarget", target("H5", "https://h5.example/map"));
+        configured.put("stationTarget", nativeTarget("service.route",
+                Map.of("stationId", "configured-station", "from", "energy")));
+        configured.put("moreTarget", target("NONE", null));
+        ServicePageValidator.ValidatedContent saved = validate(configured);
+        Map<String, Object> savedConfig = energyConfig(saved);
+        ServicePageComponent stored = saved.components().stream()
+                .filter(c -> c.getComponent().getComponentType()
+                        == net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType.SERVICE_ENERGY)
+                .findFirst().orElseThrow().getComponent();
+        ServicePageSaveCmd publishCmd = validator.toSaveCmd(
+                ServicePage.builder().pageCode("SERVICE").targeting(List.of()).lockVersion(1).build(),
+                List.of(new ServiceComponentData(stored, List.of())));
+        ServicePageValidator.ValidatedContent republished = validator.validateAndBuild("sr_1", "SERVICE",
+                publishCmd.getTargeting(), List.of(gridComponent(), publishCmd.getComponents().get(0)),
+                OPERATOR, NOW);
+        Map<String, Object> republishedConfig = energyConfig(republished);
+        assertEquals(savedConfig.get("mapTarget"), republishedConfig.get("mapTarget"));
+        assertEquals(savedConfig.get("stationTarget"), republishedConfig.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), republishedConfig.get("moreTarget"));
+
+        // 旧持久化配置缺失三个跳转位：发布二次校验容错归一 NONE
+        ServicePageComponent legacy = stored.toBuilder()
+                .config(configOf("service_energy_title", 5000, false, "ALL", true)).build();
+        ServicePageSaveCmd legacyCmd = validator.toSaveCmd(
+                ServicePage.builder().pageCode("SERVICE").targeting(List.of()).lockVersion(1).build(),
+                List.of(new ServiceComponentData(legacy, List.of())));
+        ServicePageValidator.ValidatedContent legacyPublished = validator.validateAndBuild("sr_2", "SERVICE",
+                legacyCmd.getTargeting(), List.of(gridComponent(), legacyCmd.getComponents().get(0)),
+                OPERATOR, NOW);
+        assertAllNone(energyConfig(legacyPublished));
+
+        // 历史非法持久化目标：发布二次校验 105024
+        Map<String, Object> badStoredConfig = configOf("service_energy_title", 5000, false, "ALL", true);
+        badStoredConfig.put("mapTarget", target("H5", "https://evil.example/x"));
+        ServicePageComponent corrupt = stored.toBuilder().config(badStoredConfig).build();
+        ServicePageSaveCmd corruptCmd = validator.toSaveCmd(
+                ServicePage.builder().pageCode("SERVICE").targeting(List.of()).lockVersion(1).build(),
+                List.of(new ServiceComponentData(corrupt, List.of())));
+        ServiceException publishError = assertThrows(ServiceException.class,
+                () -> validator.validateAndBuild("sr_3", "SERVICE", corruptCmd.getTargeting(),
+                        List.of(gridComponent(), corruptCmd.getComponents().get(0)), OPERATOR, NOW));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, publishError.getErrorCode());
+        assertTrue(publishError.getMessage().contains("mapTarget"));
+    }
+
+    @Test
+    @DisplayName("跳转位非法结构：非对象/非法 type/未知字段/字段类型错误均 105024 且指出字段")
+    void 跳转位非法结构() {
+        List<Object> invalids = new ArrayList<>();
+        invalids.add("not-an-object");
+        invalids.add(List.of("NONE"));
+        invalids.add(1);
+        invalids.add(Map.of());
+        invalids.add(Map.of("type", "UNKNOWN"));
+        invalids.add(Map.of("type", ""));
+        invalids.add(Map.of("type", 1));
+        invalids.add(Map.of("type", "NONE", "url", "https://h5.example/x"));
+        invalids.add(Map.of("type", "H5", "url", "https://h5.example/x", "extra", "1"));
+        invalids.add(Map.of("type", "NATIVE", "routeCode", "service.route", "extra", "1"));
+        for (String field : List.of("mapTarget", "stationTarget", "moreTarget")) {
+            for (Object invalid : invalids) {
+                Map<String, Object> config = configOf(null, 5000, false, "ALL", true);
+                config.put(field, invalid);
+                ServiceException exception = assertThrows(ServiceException.class, () -> validate(config),
+                        field + " 非法结构应拒绝: " + invalid);
+                assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
+                assertTrue(exception.getMessage().contains(field),
+                        "错误信息应指出 " + field + ": " + exception.getMessage());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("H5 目标：白名单 origin HTTPS 通过；非 https/缺 url/超 1024/非白名单/userinfo 均 105024")
+    void H5目标白名单矩阵() {
+        String validUrl = "https://h5.example/station/detail?from=energy&tab=map";
+        Map<String, Object> config = configOf(null, 5000, false, "ALL", true);
+        config.put("mapTarget", target("H5", validUrl));
+        Map<String, Object> normalized = energyConfig(validate(config));
+        Map<String, Object> view = targetMap(normalized.get("mapTarget"));
+        assertEquals(Map.of("type", "H5", "url", validUrl), view);
+        assertEquals(List.of("type", "url"), List.copyOf(view.keySet()));
+
+        List<Object> invalids = new ArrayList<>();
+        invalids.add(Map.of("type", "H5"));
+        invalids.add(target("H5", ""));
+        invalids.add(target("H5", "   "));
+        invalids.add(target("H5", "http://h5.example/x"));
+        invalids.add(target("H5", "https://evil.example/x"));
+        invalids.add(target("H5", "https://user:pass@h5.example/x"));
+        invalids.add(target("H5", "https://h5.example.evil/x"));
+        invalids.add(target("H5", "h5.example/x"));
+        invalids.add(target("H5", "https://h5.example/" + "a".repeat(1100)));
+        invalids.add(Map.of("type", "H5", "url", 1024));
+        for (Object invalid : invalids) {
+            Map<String, Object> cfg = configOf(null, 5000, false, "ALL", true);
+            cfg.put("mapTarget", invalid);
+            ServiceException exception = assertThrows(ServiceException.class, () -> validate(cfg),
+                    "非法 H5 应拒绝: " + invalid);
+            assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
+            assertTrue(exception.getMessage().contains("mapTarget"));
+        }
+    }
+
+    @Test
+    @DisplayName("NATIVE 目标：白名单 routeCode+params 通过；缺 routeCode/非白名单/敏感键/值超 256 等均 105024")
+    void NATIVE目标白名单矩阵() {
+        Map<String, Object> config = configOf(null, 5000, false, "ALL", true);
+        config.put("mapTarget", nativeTarget("service.route",
+                Map.of("id", "123", "stationId", "S1", "from", "energy")));
+        Map<String, Object> normalized = energyConfig(validate(config));
+        Map<String, Object> view = targetMap(normalized.get("mapTarget"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("id", "123", "stationId", "S1", "from", "energy")), view);
+        assertEquals(List.of("type", "routeCode", "params"), List.copyOf(view.keySet()));
+
+        Map<String, Object> noParams = configOf(null, 5000, false, "ALL", true);
+        noParams.put("moreTarget", Map.of("type", "NATIVE", "routeCode", "energy.location"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "energy.location", "params", Map.of()),
+                energyConfig(validate(noParams)).get("moreTarget"));
+
+        List<Object> invalids = new ArrayList<>();
+        invalids.add(Map.of("type", "NATIVE"));
+        invalids.add(Map.of("type", "NATIVE", "routeCode", ""));
+        invalids.add(Map.of("type", "NATIVE", "routeCode", "unknown.route"));
+        invalids.add(Map.of("type", "NATIVE", "routeCode", 123));
+        invalids.add(nativeTarget("service.route", Map.of("unknown", "1")));
+        invalids.add(nativeTarget("service.route", Map.of("token", "abc")));
+        invalids.add(nativeTarget("service.route", Map.of("session", "abc")));
+        invalids.add(nativeTarget("service.route", Map.of("id", "a".repeat(257))));
+        invalids.add(Map.of("type", "NATIVE", "routeCode", "service.route", "params", List.of("id")));
+        invalids.add(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("id", 123)));
+        Map<String, Object> nullValue = new LinkedHashMap<>();
+        nullValue.put("id", null);
+        invalids.add(Map.of("type", "NATIVE", "routeCode", "service.route", "params", nullValue));
+        for (Object invalid : invalids) {
+            Map<String, Object> cfg = configOf(null, 5000, false, "ALL", true);
+            cfg.put("stationTarget", invalid);
+            ServiceException exception = assertThrows(ServiceException.class, () -> validate(cfg),
+                    "非法 NATIVE 应拒绝: " + invalid);
+            assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
+            assertTrue(exception.getMessage().contains("stationTarget"));
+        }
+    }
+
+    @Test
+    @DisplayName("stationTarget 配置自带 stationId 时 CMS 原样保留/下发，不注入也不覆盖")
+    void stationTarget保留配置值不注入站点id() {
+        Map<String, Object> config = configOf(null, 5000, false, "ALL", true);
+        config.put("stationTarget", nativeTarget("service.route",
+                Map.of("stationId", "configured-station-id", "id", "100")));
+        Map<String, Object> normalized = energyConfig(validate(config));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-station-id", "id", "100")),
+                normalized.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), normalized.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), normalized.get("moreTarget"));
+
+        String h5Url = "https://h5.example/station?stationId=configured-h5&from=energy";
+        Map<String, Object> h5Config = configOf(null, 5000, false, "ALL", true);
+        h5Config.put("stationTarget", target("H5", h5Url));
+        Map<String, Object> h5Normalized = energyConfig(validate(h5Config));
+        assertEquals(Map.of("type", "H5", "url", h5Url), h5Normalized.get("stationTarget"));
+
+        String h5WithoutStation = "https://h5.example/station?from=energy";
+        Map<String, Object> noStationConfig = configOf(null, 5000, false, "ALL", true);
+        noStationConfig.put("stationTarget", target("H5", h5WithoutStation));
+        assertEquals(Map.of("type", "H5", "url", h5WithoutStation),
+                energyConfig(validate(noStationConfig)).get("stationTarget"));
+    }
+
+    private void assertAllNone(Map<String, Object> config) {
+        assertEquals(Map.of("type", "NONE"), config.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), config.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), config.get("moreTarget"));
+    }
+
+    private Map<String, Object> target(String type, String url) {
+        Map<String, Object> target = new LinkedHashMap<>();
+        target.put("type", type);
+        if (url != null) {
+            target.put("url", url);
+        }
+        return target;
+    }
+
+    private Map<String, Object> nativeTarget(String routeCode, Map<String, String> params) {
+        Map<String, Object> target = new LinkedHashMap<>();
+        target.put("type", "NATIVE");
+        target.put("routeCode", routeCode);
+        target.put("params", new LinkedHashMap<>(params));
+        return target;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> targetMap(Object value) {
+        return (Map<String, Object>) value;
     }
 
     private ServicePageValidator.ValidatedContent validate(Map<String, Object> config) {

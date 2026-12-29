@@ -314,6 +314,7 @@ class MptServicePageControllerTest {
         assertEquals(List.of("ALL", "REAL", "SIMULATED"), constraints.get("energySourceScopes"));
         assertEquals(false, constraints.get("energyOnlyAvailableDefault"));
         assertEquals(List.of("service_energy_title"), constraints.get("energyTitleKeys"));
+        assertEquals(List.of("NATIVE", "H5", "NONE"), constraints.get("energyTargetTypes"));
         assertEquals(List.of("service_energy_empty", "service_energy_no_available",
                 "service_energy_error", "service_energy_simulated", "service_energy_more"),
                 metadata.get("energyFixedTextKeys"));

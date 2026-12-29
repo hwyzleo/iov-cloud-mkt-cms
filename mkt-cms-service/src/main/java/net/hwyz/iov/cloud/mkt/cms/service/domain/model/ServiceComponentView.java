@@ -52,6 +52,21 @@ public class ServiceComponentView {
      */
     private String sourceScope;
 
+    /**
+     * 能源组件点击地图跳转目标（SERVICE_ENERGY 专用）
+     */
+    private Map<String, Object> mapTarget;
+
+    /**
+     * 能源组件点击最近站点卡片跳转目标（SERVICE_ENERGY 专用）
+     */
+    private Map<String, Object> stationTarget;
+
+    /**
+     * 能源组件点击「更多站点」跳转目标（SERVICE_ENERGY 专用）
+     */
+    private Map<String, Object> moreTarget;
+
     private boolean visible;
 
     private List<Map<String, Object>> items;
@@ -75,6 +90,10 @@ public class ServiceComponentView {
             view.put("sourceScope", sourceScope == null
                     ? ServiceEnergyRules.SOURCE_SCOPE_DEFAULT : sourceScope);
             view.put("visible", visible);
+            // MKT-CMS-DSN-CR-014 §11：三个跳转位平铺追加，仅含必要字段（缺失/旧配置输出 NONE）
+            view.put("mapTarget", ServiceEnergyRules.targetView(mapTarget));
+            view.put("stationTarget", ServiceEnergyRules.targetView(stationTarget));
+            view.put("moreTarget", ServiceEnergyRules.targetView(moreTarget));
             return view;
         }
         if ("SERVICE_GRID".equals(type)) {

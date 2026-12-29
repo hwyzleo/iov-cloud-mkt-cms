@@ -90,6 +90,8 @@ public class ServiceMetadataAppService {
         constraints.put("energySourceScopes", new ArrayList<>(ServiceEnergyRules.SOURCE_SCOPES));
         constraints.put("energyOnlyAvailableDefault", ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT);
         constraints.put("energyTitleKeys", new ArrayList<>(ServiceEnergyRules.TITLE_KEYS));
+        // MKT-CMS-DSN-CR-014 v0.3 §3：三个跳转位允许的目标类型（白名单继续复用 allowedH5Origins/nativeRouteCodes/nativeParamKeys）
+        constraints.put("energyTargetTypes", new ArrayList<>(ServiceEnergyRules.TARGET_TYPES));
         view.put("constraints", constraints);
         return view;
     }

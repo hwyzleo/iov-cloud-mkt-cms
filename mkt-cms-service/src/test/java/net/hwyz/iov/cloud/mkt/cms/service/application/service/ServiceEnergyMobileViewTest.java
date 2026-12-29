@@ -58,7 +58,11 @@ class ServiceEnergyMobileViewTest {
         assertEquals("REAL", component.get("sourceScope"));
         assertEquals(false, component.get("visible"), "未命中服务端定向条件时 visible=false");
         assertEquals(List.of("componentId", "type", "sortNo", "titleKey", "radiusMeters",
-                "onlyAvailable", "sourceScope", "visible"), List.copyOf(component.keySet()));
+                "onlyAvailable", "sourceScope", "visible", "mapTarget", "stationTarget", "moreTarget"),
+                List.copyOf(component.keySet()));
+        assertEquals(Map.of("type", "NONE"), component.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), component.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), component.get("moreTarget"));
         assertFalse(component.containsKey("items"));
         assertFalse(component.containsKey("conditions"));
         assertFalse(component.containsKey("columns"));
@@ -104,7 +108,71 @@ class ServiceEnergyMobileViewTest {
         assertEquals(false, component.get("onlyAvailable"));
         assertEquals("ALL", component.get("sourceScope"));
         assertEquals(true, component.get("visible"));
+        assertEquals(Map.of("type", "NONE"), component.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), component.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), component.get("moreTarget"));
         assertFalse(component.containsKey("items"));
+        assertFalse(component.containsKey("conditions"));
+        assertFalse(component.containsKey("targeting"));
+    }
+
+    @Test
+    @DisplayName("三个跳转位平铺下发：NONE/H5/NATIVE 仅必要字段，无 items/conditions/targeting")
+    void 三个跳转位平铺下发() {
+        Map<String, Object> config = energyConfig("service_energy_title", true, 5000, false, "ALL");
+        config.put("mapTarget", Map.of("type", "NONE"));
+        config.put("stationTarget", Map.of("type", "H5",
+                "url", "https://h5.example/station?stationId=configured&from=energy"));
+        config.put("moreTarget", Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("from", "energy", "tab", "more")));
+        ServicePageComponent energy = ServicePageComponent.builder()
+                .componentId("sc_energy").pageId("sr_1")
+                .componentType(ServiceComponentType.SERVICE_ENERGY).sortNo(40)
+                .config(config).conditions(List.of()).build();
+        Map<String, Object> component = components(contentService.toPageView(release("sr_1"),
+                List.of(new ServiceComponentData(energy, List.of())),
+                ServiceTargetingContext.empty(), false).toView()).get(0);
+
+        Map<String, Object> mapTarget = targetMap(component.get("mapTarget"));
+        Map<String, Object> stationTarget = targetMap(component.get("stationTarget"));
+        Map<String, Object> moreTarget = targetMap(component.get("moreTarget"));
+        assertEquals(Map.of("type", "NONE"), mapTarget);
+        assertEquals(List.of("type"), List.copyOf(mapTarget.keySet()));
+        assertEquals(Map.of("type", "H5", "url",
+                "https://h5.example/station?stationId=configured&from=energy"), stationTarget);
+        assertEquals(List.of("type", "url"), List.copyOf(stationTarget.keySet()));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("from", "energy", "tab", "more")), moreTarget);
+        assertEquals(List.of("type", "routeCode", "params"), List.copyOf(moreTarget.keySet()));
+        assertFalse(component.containsKey("items"));
+        assertFalse(component.containsKey("conditions"));
+        assertFalse(component.containsKey("targeting"));
+        String json = ServiceJson.write(component);
+        assertFalse(json.contains("conditions"));
+        assertFalse(json.contains("targeting"));
+        assertFalse(json.contains("items"));
+    }
+
+    @Test
+    @DisplayName("stationTarget 配置 stationId 原样输出，CMS 不改写/不注入")
+    void stationTarget原样输出不注入() {
+        Map<String, Object> configured = energyConfig("service_energy_title", true, 5000, false, "ALL");
+        configured.put("stationTarget", Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-id")));
+        Map<String, Object> noStation = energyConfig("service_energy_title", true, 5000, false, "ALL");
+        String h5Url = "https://h5.example/station?from=energy";
+        noStation.put("stationTarget", Map.of("type", "H5", "url", h5Url));
+
+        Map<String, Object> configuredView = components(contentService.toPageView(release("sr_1"),
+                List.of(new ServiceComponentData(energyComponent(configured), List.of())),
+                ServiceTargetingContext.empty(), false).toView()).get(0);
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-id")), configuredView.get("stationTarget"));
+
+        Map<String, Object> noStationView = components(contentService.toPageView(release("sr_2"),
+                List.of(new ServiceComponentData(energyComponent(noStation), List.of())),
+                ServiceTargetingContext.empty(), false).toView()).get(0);
+        assertEquals(Map.of("type", "H5", "url", h5Url), noStationView.get("stationTarget"));
     }
 
     @Test
@@ -164,6 +232,18 @@ class ServiceEnergyMobileViewTest {
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> components(Map<String, Object> view) {
         return (List<Map<String, Object>>) view.get("components");
+    }
+
+    private ServicePageComponent energyComponent(Map<String, Object> config) {
+        return ServicePageComponent.builder()
+                .componentId("sc_energy").pageId("sr_1")
+                .componentType(ServiceComponentType.SERVICE_ENERGY).sortNo(40)
+                .config(config).conditions(List.of()).build();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> targetMap(Object value) {
+        return (Map<String, Object>) value;
     }
 
     private ServicePage release(String releaseId) {

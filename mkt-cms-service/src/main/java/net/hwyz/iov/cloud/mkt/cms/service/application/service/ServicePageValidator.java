@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.cmd.ServicePageSaveCmd;
 import net.hwyz.iov.cloud.mkt.cms.service.application.dto.result.ServiceComponentData;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceComponentType;
+import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
 import net.hwyz.iov.cloud.mkt.cms.service.common.util.ServiceGuard;
@@ -48,7 +49,7 @@ public class ServicePageValidator {
     private static final Set<String> BANNER_CONFIG_KEYS = Set.of("titleKey", "intervalSeconds");
     private static final Set<String> NOTICE_CONFIG_KEYS = Set.of("titleKey", "bodyKey");
     private static final Set<String> ENERGY_CONFIG_KEYS = Set.of("titleKey", "visible", "radiusMeters",
-            "onlyAvailable", "sourceScope");
+            "onlyAvailable", "sourceScope", "mapTarget", "stationTarget", "moreTarget");
 
     private final ServiceProperties properties;
     private final ServiceMediaValidator mediaValidator;
@@ -487,6 +488,100 @@ public class ServicePageValidator {
                 ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT, path + ".config.onlyAvailable"));
         normalized.put("sourceScope", energySourceScope(config.get("sourceScope"),
                 path + ".config.sourceScope"));
+        // MKT-CMS-DSN-CR-014 §11：三个可选跳转位缺省/null/type=NONE 归一 {type:"NONE"}，非法 105024
+        normalized.put("mapTarget", normalizeEnergyTarget(config.get("mapTarget"),
+                path + ".config.mapTarget"));
+        normalized.put("stationTarget", normalizeEnergyTarget(config.get("stationTarget"),
+                path + ".config.stationTarget"));
+        normalized.put("moreTarget", normalizeEnergyTarget(config.get("moreTarget"),
+                path + ".config.moreTarget"));
+    }
+
+    /**
+     * 能源组件跳转位严格解析与校验（复用既有 ServiceTarget 判别联合与白名单口径）。
+     * <p>
+     * 缺省/null 归一 NONE；非对象、未知/缺失 type、按类型多余字段、字段类型错误、
+     * 非白名单 H5/NATIVE 与敏感/非法参数均 105024，不静默纠正。
+     *
+     * @param raw  原始配置值
+     * @param path 错误路径
+     * @return 规范化目标视图（仅必要字段）
+     */
+    private Map<String, Object> normalizeEnergyTarget(Object raw, String path) {
+        if (raw == null) {
+            return ServiceTarget.none().toView();
+        }
+        if (!(raw instanceof Map<?, ?> map)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, path + " 必须为对象");
+        }
+        Object rawType = map.get("type");
+        if (!(rawType instanceof String typeText) || typeText.trim().isEmpty()) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".type 必须为 NATIVE/H5/NONE");
+        }
+        ServiceTargetType type;
+        try {
+            type = ServiceTargetType.parse(typeText);
+        } catch (ServiceException e) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".type 仅支持 " + ServiceEnergyRules.TARGET_TYPES + ": " + typeText);
+        }
+        Set<String> allowedKeys = switch (type) {
+            case NONE -> Set.of("type");
+            case H5 -> Set.of("type", "url");
+            case NATIVE -> Set.of("type", "routeCode", "params");
+        };
+        for (Object rawKey : map.keySet()) {
+            if (!(rawKey instanceof String key) || !allowedKeys.contains(key)) {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        path + " 包含不支持的字段: " + rawKey);
+            }
+        }
+        ServiceTarget target = switch (type) {
+            case NONE -> ServiceTarget.none();
+            case H5 -> {
+                Object rawUrl = map.get("url");
+                if (rawUrl != null && !(rawUrl instanceof String)) {
+                    throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                            path + ".url 必须为字符串");
+                }
+                yield ServiceTarget.builder().type(ServiceTargetType.H5).url((String) rawUrl).build();
+            }
+            case NATIVE -> {
+                Object rawRoute = map.get("routeCode");
+                if (rawRoute != null && !(rawRoute instanceof String)) {
+                    throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                            path + ".routeCode 必须为字符串");
+                }
+                Map<String, String> params = new LinkedHashMap<>();
+                Object rawParams = map.get("params");
+                if (rawParams != null) {
+                    if (!(rawParams instanceof Map<?, ?> paramMap)) {
+                        throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                path + ".params 必须为对象");
+                    }
+                    for (Map.Entry<?, ?> entry : paramMap.entrySet()) {
+                        if (!(entry.getKey() instanceof String key)) {
+                            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                    path + ".params 键必须为字符串");
+                        }
+                        if (!(entry.getValue() instanceof String value)) {
+                            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                                    path + ".params." + key + " 值必须为字符串");
+                        }
+                        params.put(key, value);
+                    }
+                }
+                yield ServiceTarget.builder().type(ServiceTargetType.NATIVE)
+                        .routeCode((String) rawRoute).params(params).build();
+            }
+        };
+        try {
+            return mediaValidator.validateTarget(target).toView();
+        } catch (ServiceException e) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ": " + e.getMessage());
+        }
     }
 
     private boolean energyBoolean(Object value, boolean defaultValue, String path) {

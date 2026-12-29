@@ -127,6 +127,9 @@ public class ServicePageContentService {
                             ServiceEnergyRules.ONLY_AVAILABLE_DEFAULT) : null)
                     .sourceScope(energy ? configTextOrDefault(config.get("sourceScope"),
                             ServiceEnergyRules.SOURCE_SCOPE_DEFAULT) : null)
+                    .mapTarget(energy ? ServiceEnergyRules.targetView(config.get("mapTarget")) : null)
+                    .stationTarget(energy ? ServiceEnergyRules.targetView(config.get("stationTarget")) : null)
+                    .moreTarget(energy ? ServiceEnergyRules.targetView(config.get("moreTarget")) : null)
                     .visible(visible)
                     .items(items)
                     .build());

@@ -69,6 +69,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -135,7 +136,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "cms.service.allowed-asset-hosts=assets.example",
                 "cms.service.allowed-h5-origins=https://h5.example",
                 "cms.service.native-route-codes=service.route",
-                "cms.service.native-param-keys=id",
+                "cms.service.native-param-keys=id,stationId,from",
                 "cms.service.region-codes=440000",
                 "cms.service.grid-prop-keys=gap",
                 "cms.service.targeting.cache-ttl-seconds=45",
@@ -898,6 +899,137 @@ class ServicePageFlowIT {
                 .andExpect(status().isNotFound())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.code").value(105025));
+    }
+
+    @Test
+    @DisplayName("MKT-CMS-DSN-CR-014 v0.3：SERVICE_ENERGY 三跳转位端到端（校验/保存/发布/手机平铺/复制/回滚/下线/恢复）")
+    void 能源三跳转位端到端() throws Exception {
+        String h5Url = "https://h5.example/energy/station?from=service&tab=map";
+        // 保存非法目标：H5 非白名单 / NATIVE 非白名单路由 / NATIVE 非白名单参数 / 敏感参数均 105024
+        ServiceException badH5 = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
+                List.of(energyGrid(), energyComponent(40, Map.of("mapTarget",
+                        Map.of("type", "H5", "url", "https://evil.example/x"))))));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, badH5.getErrorCode());
+        assertTrue(badH5.getMessage().contains("mapTarget"));
+
+        ServiceException badNativeRoute = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
+                List.of(energyGrid(), energyComponent(40, Map.of("stationTarget",
+                        Map.of("type", "NATIVE", "routeCode", "unknown.route"))))));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, badNativeRoute.getErrorCode());
+
+        ServiceException badNativeParam = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
+                List.of(energyGrid(), energyComponent(40, Map.of("moreTarget",
+                        Map.of("type", "NATIVE", "routeCode", "service.route",
+                                "params", Map.of("unknown", "1")))))));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, badNativeParam.getErrorCode());
+
+        ServiceException sensitiveParam = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
+                List.of(energyGrid(), energyComponent(40, Map.of("mapTarget",
+                        Map.of("type", "NATIVE", "routeCode", "service.route",
+                                "params", Map.of("token", "abc")))))));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, sensitiveParam.getErrorCode());
+        assertEquals(0, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"));
+
+        // 保存合法三目标（H5 / NATIVE 含配置 stationId / NONE）+ 默认缺省组件
+        Map<String, Object> configured = new LinkedHashMap<>();
+        configured.put("titleKey", "service_energy_title");
+        configured.put("visible", true);
+        configured.put("radiusMeters", 5000);
+        configured.put("onlyAvailable", true);
+        configured.put("sourceScope", "REAL");
+        configured.put("mapTarget", Map.of("type", "H5", "url", h5Url));
+        configured.put("stationTarget", Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-station", "id", "100")));
+        configured.put("moreTarget", Map.of("type", "NONE"));
+        ServicePageData draft = saveDraft(0, List.of(), List.of(
+                energyGrid(), energyComponent(40, configured), energyComponent(50, Map.of())));
+        assertEquals(1, draft.getPage().getLockVersion());
+        List<ServiceComponentData> saved = contentService.load(draft.getPage().getPageId());
+        assertEquals(3, saved.size());
+        Map<String, Object> savedConfig = saved.get(1).getComponent().getConfig();
+        assertEquals(Map.of("type", "H5", "url", h5Url), savedConfig.get("mapTarget"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.route",
+                "params", Map.of("stationId", "configured-station", "id", "100")),
+                savedConfig.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), savedConfig.get("moreTarget"));
+        Map<String, Object> defaultsConfig = saved.get(2).getComponent().getConfig();
+        assertEquals(Map.of("type", "NONE"), defaultsConfig.get("mapTarget"));
+        assertEquals(Map.of("type", "NONE"), defaultsConfig.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), defaultsConfig.get("moreTarget"));
+
+        // 发布 v1 后手机平铺下发三目标、无 ETag、忽略 If-None-Match 始终 200
+        ServicePage v1 = publish("req-energy-targets-1", null, 1, "IMMEDIATE", null, null);
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
+                        new MobileServiceController(mobileQueryAppService))
+                .setControllerAdvice(new AgreementExceptionHandler())
+                .setMessageConverters(new JsonConverter())
+                .build();
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"" + v1.getPageId() + "\""))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(jsonPath("$.data.releaseId").value(v1.getPageId()))
+                .andExpect(jsonPath("$.data.components[1].type").value("SERVICE_ENERGY"))
+                .andExpect(jsonPath("$.data.components[1].mapTarget.type").value("H5"))
+                .andExpect(jsonPath("$.data.components[1].mapTarget.url").value(h5Url))
+                .andExpect(jsonPath("$.data.components[1].stationTarget.type").value("NATIVE"))
+                .andExpect(jsonPath("$.data.components[1].stationTarget.routeCode").value("service.route"))
+                .andExpect(jsonPath("$.data.components[1].stationTarget.params.stationId")
+                        .value("configured-station"))
+                .andExpect(jsonPath("$.data.components[1].stationTarget.params.id").value("100"))
+                .andExpect(jsonPath("$.data.components[1].moreTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[1].moreTarget.url").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist())
+                .andExpect(jsonPath("$.data.components[2].mapTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[2].stationTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[2].moreTarget.type").value("NONE"));
+
+        // 复制草稿保留三目标配置（新 componentId）
+        ServicePageData copied = pageAppService.copyToDraft(v1.getPageId(), OPERATOR);
+        List<ServiceComponentData> copiedContent = contentService.load(copied.getPage().getPageId());
+        assertEquals(Map.of("type", "H5", "url", h5Url),
+                copiedContent.get(1).getComponent().getConfig().get("mapTarget"));
+        assertEquals(savedConfig.get("stationTarget"),
+                copiedContent.get(1).getComponent().getConfig().get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"),
+                copiedContent.get(1).getComponent().getConfig().get("moreTarget"));
+        assertEquals(Map.of("type", "NONE"),
+                copiedContent.get(2).getComponent().getConfig().get("mapTarget"));
+
+        // 发布 v2，再回滚到 v1 发布 v3：线上三目标保持/恢复
+        ServicePage v2 = publish("req-energy-targets-2", v1.getPageId(),
+                copied.getPage().getLockVersion(), "IMMEDIATE", null, null);
+        assertEquals(2, v2.getPageVersion());
+        ServicePageData rollbackDraft = pageAppService.copyToDraft(v1.getPageId(), OPERATOR);
+        ServicePage v3 = publish("req-energy-targets-rollback", v2.getPageId(),
+                rollbackDraft.getPage().getLockVersion(), "IMMEDIATE", null, null);
+        assertEquals(3, v3.getPageVersion());
+        Map<String, Object> rollbackEnergy = components(
+                mobileQueryAppService.current(Map.of()).toView()).get(1);
+        assertEquals(Map.of("type", "H5", "url", h5Url), rollbackEnergy.get("mapTarget"));
+        assertEquals(savedConfig.get("stationTarget"), rollbackEnergy.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), rollbackEnergy.get("moreTarget"));
+
+        // 下线：手机 105025；历史保留；重新从历史复制并发布恢复三目标
+        ServicePage offline = publishAppService.offline(PAGE_CODE, OPERATOR, null, "req-energy-targets-off");
+        assertEquals(v3.getPageId(), offline.getPageId());
+        assertEquals(ServicePageStatus.OFFLINE, pageRepository.findById(v3.getPageId())
+                .orElseThrow().getStatus());
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(105025));
+
+        ServicePageData restoreDraft = pageAppService.copyToDraft(v3.getPageId(), OPERATOR);
+        ServicePage restored = publish("req-energy-targets-restore", null,
+                restoreDraft.getPage().getLockVersion(), "IMMEDIATE", null, null);
+        assertEquals(4, restored.getPageVersion());
+        Map<String, Object> restoredEnergy = components(
+                mobileQueryAppService.current(Map.of()).toView()).get(1);
+        assertEquals(Map.of("type", "H5", "url", h5Url), restoredEnergy.get("mapTarget"));
+        assertEquals(savedConfig.get("stationTarget"), restoredEnergy.get("stationTarget"));
+        assertEquals(Map.of("type", "NONE"), restoredEnergy.get("moreTarget"));
     }
 
     private ServicePageSaveCmd.Component energyGrid() {
