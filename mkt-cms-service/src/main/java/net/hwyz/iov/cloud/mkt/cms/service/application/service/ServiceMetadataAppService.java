@@ -8,6 +8,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServicePublishType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceAfterSalesRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.NativeRouteProperties;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import org.springframework.stereotype.Service;
 
@@ -34,6 +35,8 @@ public class ServiceMetadataAppService {
 
     private final ServiceProperties properties;
 
+    private final NativeRouteProperties nativeRouteProperties;
+
     /**
      * 元数据
      *
@@ -58,8 +61,8 @@ public class ServiceMetadataAppService {
         view.put("allowedResourceKeys", sorted(properties.getAllowedResourceKeys()));
         view.put("allowedAssetHosts", sorted(properties.getAllowedAssetHosts()));
         view.put("allowedH5Origins", sorted(properties.getAllowedH5Origins()));
-        view.put("nativeRouteCodes", sorted(properties.getNativeRouteCodes()));
-        view.put("nativeParamKeys", sorted(properties.getNativeParamKeys()));
+        view.put("nativeRouteCodes", sorted(nativeRouteProperties.getRouteCodes()));
+        view.put("nativeParamKeys", sorted(nativeRouteProperties.getParamKeys()));
         view.put("regionCodes", sorted(properties.getRegionCodes()));
         view.put("gridStyles", sorted(properties.getGridStyles()));
         view.put("gridPropKeys", sorted(properties.getGridPropKeys()));

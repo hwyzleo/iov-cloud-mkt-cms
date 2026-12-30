@@ -133,8 +133,8 @@ import static org.mockito.Mockito.when;
                 "cms.explore.scheduler-enabled=false",
                 "cms.explore.allowed-asset-hosts=assets.example",
                 "cms.explore.allowed-h5-origins=https://h5.example",
-                "cms.explore.native-route-codes=articleDetail",
-                "cms.explore.native-param-keys=id"
+                "cms.native.route-codes=articleDetail",
+                "cms.native.param-keys=id"
         })
 class ExploreFlowIT {
 

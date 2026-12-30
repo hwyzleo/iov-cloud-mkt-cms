@@ -11,6 +11,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTarget;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceConditionValidator;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceContentHash;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceMediaValidator;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.NativeRouteProperties;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,15 +50,16 @@ class ServicePageValidatorTest {
         properties = new ServiceProperties();
         properties.setAllowedAssetHosts(List.of("assets.example"));
         properties.setAllowedH5Origins(List.of("https://h5.example"));
-        properties.setNativeRouteCodes(List.of("service.route"));
-        properties.setNativeParamKeys(List.of("id"));
+        NativeRouteProperties nativeProperties = new NativeRouteProperties();
+        nativeProperties.setRouteCodes(List.of("service.route"));
+        nativeProperties.setParamKeys(List.of("id"));
         properties.setRegionCodes(List.of("440000"));
         properties.setGridPropKeys(List.of("gap"));
         ServiceMediaValidator media = new ServiceMediaValidator(
                 new HashSet<>(properties.getAllowedAssetHosts()),
                 new HashSet<>(properties.getAllowedH5Origins()),
-                new HashSet<>(properties.getNativeRouteCodes()),
-                new HashSet<>(properties.getNativeParamKeys()),
+                new HashSet<>(nativeProperties.getRouteCodes()),
+                new HashSet<>(nativeProperties.getParamKeys()),
                 new HashSet<>(properties.getAllowedResourceKeys()));
         ServiceConditionValidator conditions = new ServiceConditionValidator(
                 new HashSet<>(properties.getRegionCodes()), properties.getTargeting().getBucketCount());

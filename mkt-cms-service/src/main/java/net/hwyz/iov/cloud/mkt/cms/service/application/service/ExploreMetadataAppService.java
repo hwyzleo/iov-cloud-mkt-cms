@@ -6,6 +6,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExplorePublishType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreSourceType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ExploreTargetType;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ExploreProperties;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.NativeRouteProperties;
 import org.springframework.stereotype.Service;
 
 import java.util.Arrays;
@@ -29,6 +30,8 @@ public class ExploreMetadataAppService {
 
     private final ExploreProperties properties;
 
+    private final NativeRouteProperties nativeRouteProperties;
+
     /**
      * 元数据
      *
@@ -48,8 +51,8 @@ public class ExploreMetadataAppService {
         view.put("publishTypes", names(ExplorePublishType.values()));
         view.put("assetHosts", sorted(properties.getAllowedAssetHosts()));
         view.put("h5Origins", sorted(properties.getAllowedH5Origins()));
-        view.put("nativeRouteCodes", sorted(properties.getNativeRouteCodes()));
-        view.put("nativeParamKeys", sorted(properties.getNativeParamKeys()));
+        view.put("nativeRouteCodes", sorted(nativeRouteProperties.getRouteCodes()));
+        view.put("nativeParamKeys", sorted(nativeRouteProperties.getParamKeys()));
         view.put("imageMimeTypes", List.of("image/jpeg", "image/png", "image/webp"));
         view.put("cardStyles", List.of("CAROUSEL", "ADAPTIVE_GRID", "HORIZONTAL_SCROLL", "IMAGE_TEXT_LIST"));
         view.put("articleImageLayouts", List.of("SINGLE", "TWO_COLUMNS", "ONE_LARGE_TWO_SMALL",

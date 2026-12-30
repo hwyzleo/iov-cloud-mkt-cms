@@ -13,7 +13,7 @@ import java.util.Set;
 /**
  * 服务页编排子域配置（白名单、上限、调度与定向缓存参数）。
  * <p>
- * MKT-CMS-DSN-CR-013 §27 / D-032：路由、图标、文案 key、条件取值均使用服务端白名单；
+ * MKT-CMS-DSN-CR-013 §27 / D-032：图标、文案 key、条件取值均使用服务端白名单；NATIVE 路由统一由 NativeRouteProperties 管理；
  * 白名单默认收敛（H5/NATIVE 默认空表示不允许任何外链），由部署环境显式配置，避免安全默认被绕过。
  *
  * @author hwyz_leo
@@ -63,16 +63,6 @@ public class ServiceProperties {
      * H5 origin 白名单（scheme://host[:port]）
      */
     private List<String> allowedH5Origins = new ArrayList<>();
-
-    /**
-     * NATIVE routeCode 白名单（本期线上不配置 NATIVE）
-     */
-    private List<String> nativeRouteCodes = new ArrayList<>();
-
-    /**
-     * NATIVE 受控参数键白名单
-     */
-    private List<String> nativeParamKeys = new ArrayList<>();
 
     /**
      * 入口 key 白名单

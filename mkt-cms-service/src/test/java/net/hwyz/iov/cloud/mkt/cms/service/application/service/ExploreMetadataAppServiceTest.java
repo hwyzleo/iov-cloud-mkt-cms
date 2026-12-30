@@ -1,6 +1,7 @@
 package net.hwyz.iov.cloud.mkt.cms.service.application.service;
 
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ExploreProperties;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.NativeRouteProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExploreMetadataAppServiceTest {
 
     private final ExploreMetadataAppService service =
-            new ExploreMetadataAppService(new ExploreProperties());
+            new ExploreMetadataAppService(new ExploreProperties(), new NativeRouteProperties());
 
     @Test
     @DisplayName("下发社区组件类型、社区约束与目标类型区分")
@@ -73,5 +74,19 @@ class ExploreMetadataAppServiceTest {
         assertEquals(List.of(2, 3, 4), constraints.get("activityFeedColumns"));
         assertEquals(10, constraints.get("activityFeedMaxItemsDefault"));
         assertEquals(20, constraints.get("activityFeedMaxItemsMax"));
+    }
+
+    @Test
+    @DisplayName("NATIVE 路由白名单由全局配置统一下发")
+    @SuppressWarnings("unchecked")
+    void 全局NATIVE白名单() {
+        NativeRouteProperties nativeProperties = new NativeRouteProperties();
+        nativeProperties.setRouteCodes(List.of("marketing.index", "service.aftersales.storeList"));
+        nativeProperties.setParamKeys(List.of("dealershipCode"));
+        Map<String, Object> metadata = new ExploreMetadataAppService(new ExploreProperties(), nativeProperties)
+                .metadata();
+        assertEquals(List.of("marketing.index", "service.aftersales.storeList"),
+                metadata.get("nativeRouteCodes"));
+        assertEquals(List.of("dealershipCode"), metadata.get("nativeParamKeys"));
     }
 }

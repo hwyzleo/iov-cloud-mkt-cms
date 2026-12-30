@@ -20,6 +20,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageView;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTarget;
+import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.NativeRouteProperties;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import net.hwyz.iov.cloud.mkt.cms.service.support.JsonTestSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -229,7 +230,7 @@ class MptServicePageControllerTest {
     @Test
     @DisplayName("服务页元数据下发：组件类型、白名单、条件维度与约束")
     void 元数据下发() {
-        ServiceMetadataAppService metadataAppService = new ServiceMetadataAppService(new ServiceProperties());
+        ServiceMetadataAppService metadataAppService = new ServiceMetadataAppService(new ServiceProperties(), new NativeRouteProperties());
         Map<String, Object> metadata = metadataAppService.metadata();
         assertEquals(1, metadata.get("schemaVersion"));
         assertEquals("SERVICE", metadata.get("pageCode"));
@@ -354,10 +355,11 @@ class MptServicePageControllerTest {
     @DisplayName("NATIVE 白名单部署配置：元数据返回三个售后 routeCode 与 dealershipCode，保留精确值")
     void 售后NATIVE白名单元数据返回() {
         ServiceProperties properties = new ServiceProperties();
-        properties.setNativeRouteCodes(List.of("service.aftersales.store",
+        NativeRouteProperties nativeProperties = new NativeRouteProperties();
+        nativeProperties.setRouteCodes(List.of("service.aftersales.store",
                 "service.aftersales.storeList", "service.aftersales.booking"));
-        properties.setNativeParamKeys(List.of("dealershipCode"));
-        Map<String, Object> metadata = new ServiceMetadataAppService(properties).metadata();
+        nativeProperties.setParamKeys(List.of("dealershipCode"));
+        Map<String, Object> metadata = new ServiceMetadataAppService(properties, nativeProperties).metadata();
         assertEquals(List.of("service.aftersales.booking", "service.aftersales.store",
                 "service.aftersales.storeList"), metadata.get("nativeRouteCodes"));
         assertEquals(List.of("dealershipCode"), metadata.get("nativeParamKeys"));
@@ -372,7 +374,7 @@ class MptServicePageControllerTest {
         ServiceProperties properties = new ServiceProperties();
         properties.setRegionCodes(List.of("110000", "440000", "440000", " "));
         properties.getTargeting().setBucketCount(2);
-        Map<String, Object> metadata = new ServiceMetadataAppService(properties).metadata();
+        Map<String, Object> metadata = new ServiceMetadataAppService(properties, new NativeRouteProperties()).metadata();
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> dimensions = (List<Map<String, Object>>) metadata.get("conditionDimensions");
         assertEquals(List.of(Map.of("value", "110000", "label", "110000"),

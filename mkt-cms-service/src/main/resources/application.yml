@@ -57,14 +57,17 @@ cms:
       car-lines: ${CMS_AGREEMENT_SUPPORTED_CAR_LINES:DEFAULT}
       # 品牌 → 车系归属（BRAND:CAR_LINE，逗号分隔）；DEFAULT 品牌只允许 DEFAULT 车系
       brand-car-lines: ${CMS_AGREEMENT_SUPPORTED_BRAND_CAR_LINES:}
+  # APP NATIVE 路由全局白名单（探索页、服务页等共用同一来源，避免各子域白名单漂移）
+  # 默认空 = 不允许任何 NATIVE 跳转（安全默认），由部署环境显式配置 APP_NATIVE_ROUTE_CODES。
+  native:
+    route-codes: ${APP_NATIVE_ROUTE_CODES:}
+    param-keys: ${APP_NATIVE_PARAM_KEYS:}
   # 探索页子域配置（MKT-CMS-DSN-CR-003）
   # 素材白名单默认仅允许平台 EDD-OSS 的 COS 域名；部署环境可用 CMS_EXPLORE_ALLOWED_ASSET_HOSTS 覆盖或追加。
-  # H5 / NATIVE 白名单默认仍为空 = 不允许任何外链（安全默认），由部署环境显式配置。
+  # H5 白名单默认仍为空 = 不允许任何外链（安全默认），由部署环境显式配置。
   explore:
     allowed-asset-hosts: ${CMS_EXPLORE_ALLOWED_ASSET_HOSTS:openiov-1471221926.cos.ap-guangzhou.myqcloud.com}
     allowed-h5-origins: ${CMS_EXPLORE_ALLOWED_H5_ORIGINS:}
-    native-route-codes: ${CMS_EXPLORE_NATIVE_ROUTE_CODES:}
-    native-param-keys: ${CMS_EXPLORE_NATIVE_PARAM_KEYS:}
     html-max-input-bytes: ${CMS_EXPLORE_HTML_MAX_INPUT_BYTES:1048576}
     html-max-output-bytes: ${CMS_EXPLORE_HTML_MAX_OUTPUT_BYTES:1048576}
     scheduler-enabled: ${CMS_EXPLORE_SCHEDULER_ENABLED:true}
@@ -87,12 +90,10 @@ cms:
     allowed-store-hosts: ${CMS_APP_VERSION_ALLOWED_STORE_HOSTS:apps.apple.com,itunes.apple.com}
 
   # 服务页编排子域配置（MKT-CMS-DSN-CR-013 §27）
-  # 独立命名空间：白名单、上限、调度与定向缓存；不读取探索页配置，避免跨子域耦合。
+  # 独立命名空间：素材/H5 白名单、上限、调度与定向缓存；NATIVE 路由白名单统一走 cms.native。
   service:
     allowed-asset-hosts: ${CMS_SERVICE_ALLOWED_ASSET_HOSTS:openiov-1471221926.cos.ap-guangzhou.myqcloud.com}
     allowed-h5-origins: ${CMS_SERVICE_ALLOWED_H5_ORIGINS:}
-    native-route-codes: ${CMS_SERVICE_NATIVE_ROUTE_CODES:}
-    native-param-keys: ${CMS_SERVICE_NATIVE_PARAM_KEYS:}
     allowed-entry-keys: ${CMS_SERVICE_ALLOWED_ENTRY_KEYS:pickup_delivery,data_service,roadside_assistance,edit,service_booking,pickup_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle}
     allowed-title-keys: ${CMS_SERVICE_ALLOWED_TITLE_KEYS:convenient_service,vehicle_service,vehicle_tools,pick_up_and_drop_off,data_service,roadside_assistance,edit,service_booking,pick_up_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle,service_notice_title,service_notice_body}
     allowed-subtitle-keys: ${CMS_SERVICE_ALLOWED_SUBTITLE_KEYS:convenient_service,vehicle_service,vehicle_tools,pick_up_and_drop_off,data_service,roadside_assistance,edit,service_booking,pick_up_service,vehicle_damage_report,maintenance_report,user_manual,warranty_policy,indicator_lights_explanation,about_vehicle,service_notice_title,service_notice_body}

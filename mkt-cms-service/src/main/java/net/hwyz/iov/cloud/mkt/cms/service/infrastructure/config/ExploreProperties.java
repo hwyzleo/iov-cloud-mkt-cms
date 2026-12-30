@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 探索页子域配置（白名单、富文本上限与调度参数）。
  * <p>
- * MKT-CMS-DSN-CR-003 §4.3 / D-012：素材、H5 origin 与 NATIVE 路由均使用服务端白名单；
+ * MKT-CMS-DSN-CR-003 §4.3 / D-012：素材与 H5 origin 使用服务端白名单；NATIVE 路由统一由 NativeRouteProperties 管理；
  * 白名单默认空表示“不允许任何外链”，由部署环境显式配置，避免安全默认被绕过。
  *
  * @author hwyz_leo
@@ -29,16 +29,6 @@ public class ExploreProperties {
      * H5 origin 白名单（scheme://host[:port]）
      */
     private List<String> allowedH5Origins = new ArrayList<>();
-
-    /**
-     * NATIVE 路由编码白名单
-     */
-    private List<String> nativeRouteCodes = new ArrayList<>();
-
-    /**
-     * NATIVE 受控参数键白名单
-     */
-    private List<String> nativeParamKeys = new ArrayList<>();
 
     /**
      * 文章富文本输入上限（字节）

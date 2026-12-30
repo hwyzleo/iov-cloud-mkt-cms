@@ -37,15 +37,17 @@ public class ExploreDomainConfig {
     /**
      * 素材、H5 与 NATIVE 白名单校验器
      *
-     * @param properties 探索页配置
+     * @param properties       探索页配置
+     * @param nativeProperties 全局 NATIVE 路由白名单配置
      * @return 校验器
      */
     @Bean
-    public ExploreMediaValidator exploreMediaValidator(ExploreProperties properties) {
+    public ExploreMediaValidator exploreMediaValidator(ExploreProperties properties,
+                                                       NativeRouteProperties nativeProperties) {
         return new ExploreMediaValidator(new HashSet<>(properties.getAllowedAssetHosts()),
                 new HashSet<>(properties.getAllowedH5Origins()),
-                new HashSet<>(properties.getNativeRouteCodes()),
-                new HashSet<>(properties.getNativeParamKeys()));
+                new HashSet<>(nativeProperties.getRouteCodes()),
+                new HashSet<>(nativeProperties.getParamKeys()));
     }
 
     /**
