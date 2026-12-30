@@ -47,6 +47,7 @@ spring:
 | V1.1.1 | 探索页预置频道：RECOMMEND / ACTIVITY / LOCAL，重放不覆盖运营调整（MKT-CMS-DSN-CR-003） |
 | V1.1.2 | 探索页文章多图：新增 cms_explore_article_image 并回填旧封面（MKT-CMS-DSN-CR-003 v0.4） |
 | V1.1.3 | 探索页同类组件可多次添加：删除组件类型唯一索引（MKT-CMS-DSN-CR-003 v0.4） |
+| V1.1.12 | App 版本管理子域建表：cms_app_version、cms_app_version_policy、cms_app_version_operation_log（MKT-CMS-DSN-CR-017） |
 
 ## 注意事项
 

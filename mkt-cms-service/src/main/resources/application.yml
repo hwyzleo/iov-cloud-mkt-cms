@@ -80,6 +80,12 @@ cms:
       domain-timeout-ms: ${CMS_EXPLORE_SEARCH_DOMAIN_TIMEOUT_MS:1200}
       pool-size: ${CMS_EXPLORE_SEARCH_POOL_SIZE:3}
 
+  # App 版本管理子域配置（MKT-CMS-DSN-CR-017 §31）
+  # 扩展平台/渠道与商店域名仅调整白名单配置，不改表结构。
+  app-version:
+    allowed-platform-channels: ${CMS_APP_VERSION_ALLOWED_PLATFORM_CHANNELS:IOS:APP_STORE}
+    allowed-store-hosts: ${CMS_APP_VERSION_ALLOWED_STORE_HOSTS:apps.apple.com,itunes.apple.com}
+
   # 服务页编排子域配置（MKT-CMS-DSN-CR-013 §27）
   # 独立命名空间：白名单、上限、调度与定向缓存；不读取探索页配置，避免跨子域耦合。
   service:

@@ -6,6 +6,8 @@ import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import net.hwyz.iov.cloud.framework.common.exception.ErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ActivityErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ActivityException;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AppVersionErrorCode;
+import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AppVersionException;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AgreementErrorCode;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.AgreementException;
 import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ExploreErrorCode;
@@ -42,6 +44,23 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
 public class AgreementExceptionHandler {
+
+    /**
+     * App 版本管理子域业务异常（MKT-CMS-DSN-CR-017 §5）
+     *
+     * @param exception 业务异常
+     * @param response  HTTP 响应（写入 no-store，避免错误被缓存）
+     * @return 统一错误包装
+     */
+    @ExceptionHandler(AppVersionException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAppVersionException(AppVersionException exception,
+                                                                       HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        ErrorCode errorCode = exception.getErrorCode();
+        log.warn("App版本子域业务异常: code={}, message={}", errorCode.getCode(), exception.getMessage());
+        return ResponseEntity.status(statusOfAppVersion(errorCode))
+                .body(ApiResponse.fail(errorCode, exception.getMessage()));
+    }
 
     /**
      * 探索页子域业务异常
@@ -162,15 +181,45 @@ public class AgreementExceptionHandler {
 
     private ResponseEntity<ApiResponse<Void>> badRequest(String detail) {
         log.warn("CMS 请求参数错误: {}", detail);
-        ErrorCode errorCode = isServiceRequest()
+        boolean appVersionRequest = isAppVersionRequest();
+        if (appVersionRequest
+                && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && attributes.getResponse() != null) {
+            attributes.getResponse().setHeader("Cache-Control", "no-store");
+        }
+        ErrorCode errorCode = appVersionRequest
+                ? AppVersionErrorCode.APP_VERSION_INVALID_ARGUMENT
+                : (isServiceRequest()
                 ? ServiceErrorCode.SERVICE_INVALID_ARGUMENT
                 : (isActivityRequest()
                 ? ActivityErrorCode.ACTIVITY_INVALID_ARGUMENT
                 : (isExploreRequest()
                 ? ExploreErrorCode.EXPLORE_INVALID_ARGUMENT
-                : AgreementErrorCode.AGREEMENT_INVALID_ARGUMENT));
+                : AgreementErrorCode.AGREEMENT_INVALID_ARGUMENT)));
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.fail(errorCode, detail));
+    }
+
+    private boolean isAppVersionRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            String uri = attributes.getRequest().getRequestURI();
+            return uri != null && (uri.startsWith("/api/mpt/app-version")
+                    || uri.startsWith("/api/mobile/app/version"));
+        }
+        return false;
+    }
+
+    private HttpStatus statusOfAppVersion(ErrorCode errorCode) {
+        String code = errorCode.getCode();
+        if (AppVersionErrorCode.APP_VERSION_NOT_FOUND.getCode().equals(code)) {
+            return HttpStatus.NOT_FOUND;
+        }
+        if (AppVersionErrorCode.APP_VERSION_CHANNEL_UNCONFIRMED.getCode().equals(code)
+                || AppVersionErrorCode.APP_VERSION_CONFLICT.getCode().equals(code)
+                || AppVersionErrorCode.APP_VERSION_STATE_CONFLICT.getCode().equals(code)) {
+            return HttpStatus.CONFLICT;
+        }
+        return HttpStatus.BAD_REQUEST;
     }
 
     private boolean isServiceRequest() {
