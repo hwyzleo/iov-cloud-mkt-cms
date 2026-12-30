@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -155,6 +157,84 @@ class ServicePageAppServiceTest {
         verify(pageRepository, never()).updateDraft(any(), anyInt());
         verify(pageRepository, never()).deletePageContent(any());
         verify(currentRepository, never()).switchPointer(any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("售后组件草稿预览不物化；历史复制保留配置与空条目并生成新标识")
+    void 售后草稿预览与历史复制() {
+        ServicePage draft = ServicePage.builder().pageId("sp_after_sales").pageCode("SERVICE")
+                .pageVersion(0).status(ServicePageStatus.DRAFT).lockVersion(1)
+                .targeting(List.of()).build();
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("imageUrl", "https://assets.example/after-sales.png");
+        config.put("visible", true);
+        config.put("radiusMeters", 8000);
+        config.put("imageTarget", Map.of("type", "H5", "url", "https://h5.example/after-sales/image"));
+        config.put("storeTarget", Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
+                "params", Map.of("dealershipCode", "D001")));
+        config.put("bookingTarget", Map.of("type", "NONE"));
+        config.put("moreTarget", Map.of("type", "NONE"));
+        ServicePageComponent afterSales = ServicePageComponent.builder()
+                .componentId("sc_after_sales").pageId("sp_after_sales")
+                .componentType(ServiceComponentType.SERVICE_AFTER_SALES).sortNo(40)
+                .config(config).conditions(List.of()).contentHash("ch").build();
+        when(pageRepository.findById("sp_after_sales")).thenReturn(Optional.of(draft));
+        when(pageRepository.listComponents("sp_after_sales")).thenReturn(List.of(afterSales));
+        when(pageRepository.listItems("sc_after_sales")).thenReturn(List.of());
+        when(contextResolver.resolve(anyMap(), anyMap())).thenReturn(ServiceTargetingContext.empty());
+
+        ServicePageView preview = service.preview("sp_after_sales", Map.of(), Map.of());
+        Map<String, Object> view = preview.toView();
+        assertEquals(true, view.get("preview"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> afterSalesView = ((List<Map<String, Object>>) view.get("components")).get(0);
+        assertEquals("SERVICE_AFTER_SALES", afterSalesView.get("type"));
+        assertEquals("sc_after_sales", afterSalesView.get("componentId"));
+        assertEquals(40, afterSalesView.get("sortNo"));
+        assertEquals("https://assets.example/after-sales.png", afterSalesView.get("imageUrl"));
+        assertEquals(true, afterSalesView.get("visible"));
+        assertEquals(8000, afterSalesView.get("radiusMeters"));
+        assertEquals(Map.of("type", "H5", "url", "https://h5.example/after-sales/image"),
+                afterSalesView.get("imageTarget"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
+                "params", Map.of("dealershipCode", "D001")), afterSalesView.get("storeTarget"));
+        assertEquals(Map.of("type", "NONE"), afterSalesView.get("bookingTarget"));
+        assertEquals(Map.of("type", "NONE"), afterSalesView.get("moreTarget"));
+        assertEquals(List.of("componentId", "type", "sortNo", "imageUrl", "visible", "radiusMeters",
+                "imageTarget", "storeTarget", "bookingTarget", "moreTarget"),
+                List.copyOf(afterSalesView.keySet()));
+        assertFalse(afterSalesView.containsKey("titleKey"));
+        assertFalse(afterSalesView.containsKey("items"));
+        assertFalse(afterSalesView.containsKey("conditions"));
+        assertFalse(afterSalesView.containsKey("targeting"));
+        verify(pageRepository, never()).insertComponent(any());
+        verify(pageRepository, never()).insertItem(any());
+        verify(pageRepository, never()).updateDraft(any(), anyInt());
+        verify(pageRepository, never()).deletePageContent(any());
+        verify(currentRepository, never()).switchPointer(any(), anyInt(), any(), any());
+
+        // 历史版本复制为草稿：保留售后配置与新 componentId、空条目、不改当前指针
+        ServicePage release = ServicePage.builder().pageId("sr_after_sales").pageCode("SERVICE")
+                .pageVersion(1).status(ServicePageStatus.PUBLISHED).lockVersion(0)
+                .targeting(List.of()).contentHash("hash").build();
+        ServicePage targetDraft = ServicePage.builder().pageId("sp_copy").pageCode("SERVICE")
+                .pageVersion(0).status(ServicePageStatus.DRAFT).lockVersion(2).targeting(List.of()).build();
+        when(pageRepository.findById("sr_after_sales")).thenReturn(Optional.of(release));
+        when(pageRepository.listComponents("sr_after_sales")).thenReturn(List.of(afterSales));
+        when(pageRepository.findDraftForUpdate("SERVICE")).thenReturn(Optional.of(targetDraft));
+        when(pageRepository.updateDraft(any(), anyInt())).thenReturn(1);
+        service.copyToDraft("sr_after_sales", "tester");
+        ArgumentCaptor<ServicePageComponent> componentCaptor =
+                ArgumentCaptor.forClass(ServicePageComponent.class);
+        verify(pageRepository).insertComponent(componentCaptor.capture());
+        ServicePageComponent copied = componentCaptor.getValue();
+        assertEquals(ServiceComponentType.SERVICE_AFTER_SALES, copied.getComponentType());
+        assertEquals("sp_copy", copied.getPageId());
+        assertEquals(40, copied.getSortNo());
+        assertEquals(config, copied.getConfig());
+        assertFalse("sc_after_sales".equals(copied.getComponentId()));
+        verify(pageRepository, never()).insertItem(any());
+        verify(currentRepository, never()).switchPointer(anyString(), anyInt(), anyString(), any());
     }
 
     @Test

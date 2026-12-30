@@ -8,6 +8,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.repository.ServicePageRepository;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceAfterSalesRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceConditionMatcher;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTargetingContext;
@@ -95,12 +96,15 @@ public class ServicePageContentService {
             Map<String, Object> config = component.configView();
             boolean conditionMatched = ServiceConditionMatcher.matches(component.getConditions(), safeContext);
             boolean energy = component.getComponentType() == ServiceComponentType.SERVICE_ENERGY;
-            // 能源组件配置层可见开关仅作为服务端求值基础值，仍与定向条件取交集；不下发 conditions
+            boolean afterSales = component.getComponentType() == ServiceComponentType.SERVICE_AFTER_SALES;
+            // 能源/售后组件配置层可见开关仅作为服务端求值基础值，仍与定向条件取交集；不下发 conditions
             boolean visible = energy
                     ? conditionMatched && configBoolean(config.get("visible"), ServiceEnergyRules.VISIBLE_DEFAULT)
+                    : afterSales
+                    ? conditionMatched && configBoolean(config.get("visible"), ServiceAfterSalesRules.VISIBLE_DEFAULT)
                     : conditionMatched;
             List<Map<String, Object>> items = new ArrayList<>();
-            if (!energy) {
+            if (!energy && !afterSales) {
                 for (ServicePageItem item : data.getItems()) {
                     if (!ServiceConditionMatcher.matches(item.getConditions(), safeContext)) {
                         continue;
@@ -112,15 +116,17 @@ public class ServicePageContentService {
                     .type(component.getComponentType() == null ? null : component.getComponentType().name())
                     .componentId(component.getComponentId())
                     .sortNo(component.getSortNo())
-                    .titleKey(configText(config, "titleKey"))
-                    .style(energy ? null : configText(config, "style"))
-                    .columns(component.getComponentType() == null || energy ? null
+                    .titleKey(afterSales ? null : configText(config, "titleKey"))
+                    .style(energy || afterSales ? null : configText(config, "style"))
+                    .columns(component.getComponentType() == null || energy || afterSales ? null
                             : configInteger(config, "columns",
                             component.getComponentType().name().equals("SERVICE_GRID") ? 4 : null))
                     .intervalSeconds(configInteger(config, "intervalSeconds",
                             component.getComponentType() == ServiceComponentType.SERVICE_BANNER ? 5 : null))
-                    .bodyKey(energy ? null : configText(config, "bodyKey"))
-                    .radiusMeters(energy
+                    .bodyKey(energy || afterSales ? null : configText(config, "bodyKey"))
+                    .radiusMeters(afterSales
+                            ? configInteger(config, "radiusMeters", ServiceAfterSalesRules.RADIUS_DEFAULT)
+                            : energy
                             ? configInteger(config, "radiusMeters", ServiceEnergyRules.RADIUS_DEFAULT) : null)
                     .onlyAvailable(energy
                             ? configBoolean(config.get("onlyAvailable"),
@@ -129,7 +135,15 @@ public class ServicePageContentService {
                             ServiceEnergyRules.SOURCE_SCOPE_DEFAULT) : null)
                     .mapTarget(energy ? ServiceEnergyRules.targetView(config.get("mapTarget")) : null)
                     .stationTarget(energy ? ServiceEnergyRules.targetView(config.get("stationTarget")) : null)
-                    .moreTarget(energy ? ServiceEnergyRules.targetView(config.get("moreTarget")) : null)
+                    .moreTarget(energy ? ServiceEnergyRules.targetView(config.get("moreTarget"))
+                            : afterSales ? ServiceAfterSalesRules.targetView(config.get("moreTarget")) : null)
+                    .imageUrl(afterSales ? configText(config, "imageUrl") : null)
+                    .imageTarget(afterSales
+                            ? ServiceAfterSalesRules.targetView(config.get("imageTarget")) : null)
+                    .storeTarget(afterSales
+                            ? ServiceAfterSalesRules.targetView(config.get("storeTarget")) : null)
+                    .bookingTarget(afterSales
+                            ? ServiceAfterSalesRules.targetView(config.get("bookingTarget")) : null)
                     .visible(visible)
                     .items(items)
                     .build());

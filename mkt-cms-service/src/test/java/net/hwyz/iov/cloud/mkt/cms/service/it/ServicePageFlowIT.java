@@ -135,8 +135,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "cms.explore.native-param-keys=id",
                 "cms.service.allowed-asset-hosts=assets.example",
                 "cms.service.allowed-h5-origins=https://h5.example",
-                "cms.service.native-route-codes=service.route",
-                "cms.service.native-param-keys=id,stationId,from",
+                "cms.service.native-route-codes=service.route,service.aftersales.store,service.aftersales.storeList,service.aftersales.booking",
+                "cms.service.native-param-keys=id,stationId,from,dealershipCode",
                 "cms.service.region-codes=440000",
                 "cms.service.grid-prop-keys=gap",
                 "cms.service.targeting.cache-ttl-seconds=45",
@@ -1030,6 +1030,239 @@ class ServicePageFlowIT {
         assertEquals(Map.of("type", "H5", "url", h5Url), restoredEnergy.get("mapTarget"));
         assertEquals(savedConfig.get("stationTarget"), restoredEnergy.get("stationTarget"));
         assertEquals(Map.of("type", "NONE"), restoredEnergy.get("moreTarget"));
+    }
+
+    @Test
+    @DisplayName("MKT-CMS-DSN-CR-016：SERVICE_AFTER_SALES 端到端（校验/保存/预览/发布/二次校验/无ETag/哈希/复制/回滚/定时/下线）")
+    void 售后服务组件端到端() throws Exception {
+        String h5Url = "https://h5.example/after-sales/image?from=service";
+        // 非法配置：缺 imageUrl / 未知字段含 sortNo / items 非空 / radius 空串与越界 / 目标非法 均 105024
+        List<Map<String, Object>> invalidConfigs = new ArrayList<>();
+        invalidConfigs.add(new LinkedHashMap<>());
+        Map<String, Object> unknown = new LinkedHashMap<>();
+        unknown.put("imageUrl", "https://assets.example/after-sales.png");
+        unknown.put("sortNo", 40);
+        invalidConfigs.add(unknown);
+        Map<String, Object> badRadius = new LinkedHashMap<>();
+        badRadius.put("imageUrl", "https://assets.example/after-sales.png");
+        badRadius.put("radiusMeters", 99);
+        invalidConfigs.add(badRadius);
+        Map<String, Object> emptyRadius = new LinkedHashMap<>();
+        emptyRadius.put("imageUrl", "https://assets.example/after-sales.png");
+        emptyRadius.put("radiusMeters", "");
+        invalidConfigs.add(emptyRadius);
+        Map<String, Object> badH5 = new LinkedHashMap<>();
+        badH5.put("imageUrl", "https://assets.example/after-sales.png");
+        badH5.put("imageTarget", Map.of("type", "H5", "url", "https://evil.example/x"));
+        invalidConfigs.add(badH5);
+        Map<String, Object> badNative = new LinkedHashMap<>();
+        badNative.put("imageUrl", "https://assets.example/after-sales.png");
+        badNative.put("storeTarget", Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
+                "params", Map.of("dealershipcode", "D001")));
+        invalidConfigs.add(badNative);
+        for (Map<String, Object> config : invalidConfigs) {
+            ServiceException error = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
+                    List.of(afterSalesGrid(), afterSalesComponent(40, config))));
+            assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, error.getErrorCode());
+        }
+        ServiceException badItems = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
+                List.of(afterSalesGrid(), ServicePageSaveCmd.Component.builder()
+                        .type("SERVICE_AFTER_SALES").sortNo(40)
+                        .config(Map.of("imageUrl", "https://assets.example/after-sales.png"))
+                        .items(List.of(item("edit", 10, null))).build())));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, badItems.getErrorCode());
+        assertTrue(badItems.getMessage().contains("items"));
+        assertEquals(0, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"));
+
+        // 草稿保存：显式四目标 + 默认缺省组件；配置不含 sortNo，items 空
+        Map<String, Object> configured = new LinkedHashMap<>();
+        configured.put("imageUrl", "https://assets.example/after-sales.png");
+        configured.put("visible", true);
+        configured.put("radiusMeters", 8000);
+        configured.put("imageTarget", Map.of("type", "H5", "url", h5Url));
+        configured.put("storeTarget", Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
+                "params", Map.of("dealershipCode", "D001")));
+        configured.put("bookingTarget", Map.of("type", "NATIVE",
+                "routeCode", "service.aftersales.booking", "params", Map.of("dealershipCode", "D001")));
+        configured.put("moreTarget", Map.of("type", "NONE"));
+        ServicePageData draft = saveDraft(0, List.of(), List.of(
+                afterSalesGrid(), afterSalesComponent(40, configured),
+                afterSalesComponent(50, Map.of("imageUrl", "https://assets.example/after-sales-2.png"))));
+        assertEquals(1, draft.getPage().getLockVersion());
+        String draftPageId = draft.getPage().getPageId();
+        List<ServiceComponentData> saved = contentService.load(draftPageId);
+        assertEquals(3, saved.size());
+        ServiceComponentData configuredData = saved.get(1);
+        Map<String, Object> savedConfig = configuredData.getComponent().getConfig();
+        assertEquals(List.of("imageUrl", "visible", "radiusMeters", "imageTarget", "storeTarget",
+                "bookingTarget", "moreTarget"), List.copyOf(savedConfig.keySet()));
+        assertEquals(8000, savedConfig.get("radiusMeters"));
+        assertEquals(Map.of("type", "H5", "url", h5Url), savedConfig.get("imageTarget"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
+                "params", Map.of("dealershipCode", "D001")), savedConfig.get("storeTarget"));
+        assertEquals(Map.of("type", "NONE"), savedConfig.get("moreTarget"));
+        assertFalse(savedConfig.containsKey("sortNo"));
+        assertTrue(configuredData.getItems().isEmpty());
+        Map<String, Object> defaults = saved.get(2).getComponent().getConfig();
+        assertEquals(true, defaults.get("visible"));
+        assertEquals(5000, defaults.get("radiusMeters"));
+        assertEquals(Map.of("type", "NONE"), defaults.get("imageTarget"));
+        assertEquals(Map.of("type", "NONE"), defaults.get("storeTarget"));
+        assertEquals(Map.of("type", "NONE"), defaults.get("bookingTarget"));
+        assertEquals(Map.of("type", "NONE"), defaults.get("moreTarget"));
+        assertTrue(saved.get(2).getItems().isEmpty());
+
+        // 草稿预览：与手机契约同构、preview=true、无 titleKey/items/conditions/targeting、不物化不改指针
+        ServicePageView preview = pageAppService.preview(draftPageId, Map.of(), Map.of());
+        assertEquals(true, preview.toView().get("preview"));
+        List<Map<String, Object>> previewComponents = components(preview.toView());
+        assertEquals("SERVICE_AFTER_SALES", previewComponents.get(1).get("type"));
+        assertEquals(8000, previewComponents.get(1).get("radiusMeters"));
+        assertEquals("https://assets.example/after-sales.png", previewComponents.get(1).get("imageUrl"));
+        assertFalse(previewComponents.get(1).containsKey("titleKey"));
+        assertFalse(previewComponents.get(1).containsKey("items"));
+        assertFalse(previewComponents.get(1).containsKey("conditions"));
+        assertFalse(previewComponents.get(1).containsKey("targeting"));
+        assertEquals(0, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"
+                + " AND page_version > 0"));
+        assertNull(pageRepository.findCurrentPage(PAGE_CODE).orElse(null));
+
+        // 发布 v1：物化配置/空 items、哈希自洽；手机读取平铺字段、无 ETag、忽略 If-None-Match 始终 200
+        ServicePage v1 = publish("req-after-sales-1", null, 1, "IMMEDIATE", null, null);
+        List<ServiceComponentData> releaseContent = contentService.load(v1.getPageId());
+        assertEquals(3, releaseContent.size());
+        assertTrue(releaseContent.get(1).getItems().isEmpty());
+        assertTrue(releaseContent.get(2).getItems().isEmpty());
+        assertEquals(configuredData.getComponent().getConfig(), releaseContent.get(1)
+                .getComponent().getConfig());
+        assertEquals(ServiceContentHash.componentHash(releaseContent.get(1).getComponent(),
+                releaseContent.get(1).getItems()),
+                releaseContent.get(1).getComponent().getContentHash());
+        List<String> releaseHashes = releaseContent.stream()
+                .map(data -> data.getComponent().getContentHash()).toList();
+        assertEquals(ServiceContentHash.pageHash(v1, releaseHashes), v1.getContentHash());
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
+                        new MobileServiceController(mobileQueryAppService))
+                .setControllerAdvice(new AgreementExceptionHandler())
+                .setMessageConverters(new JsonConverter())
+                .build();
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(header().string("Cache-Control", "no-cache"))
+                .andExpect(jsonPath("$.data.releaseId").value(v1.getPageId()))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_GRID"))
+                .andExpect(jsonPath("$.data.components[1].type").value("SERVICE_AFTER_SALES"))
+                .andExpect(jsonPath("$.data.components[1].imageUrl")
+                        .value("https://assets.example/after-sales.png"))
+                .andExpect(jsonPath("$.data.components[1].visible").value(true))
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(8000))
+                .andExpect(jsonPath("$.data.components[1].sortNo").value(40))
+                .andExpect(jsonPath("$.data.components[1].imageTarget.type").value("H5"))
+                .andExpect(jsonPath("$.data.components[1].imageTarget.url").value(h5Url))
+                .andExpect(jsonPath("$.data.components[1].storeTarget.type").value("NATIVE"))
+                .andExpect(jsonPath("$.data.components[1].storeTarget.routeCode")
+                        .value("service.aftersales.store"))
+                .andExpect(jsonPath("$.data.components[1].storeTarget.params.dealershipCode")
+                        .value("D001"))
+                .andExpect(jsonPath("$.data.components[1].bookingTarget.type").value("NATIVE"))
+                .andExpect(jsonPath("$.data.components[1].moreTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[1].titleKey").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist())
+                .andExpect(jsonPath("$.data.targeting").doesNotExist())
+                .andExpect(jsonPath("$.data.components[2].radiusMeters").value(5000))
+                .andExpect(jsonPath("$.data.components[2].imageTarget.type").value("NONE"))
+                .andExpect(jsonPath("$.data.components[2].imageUrl")
+                        .value("https://assets.example/after-sales-2.png"));
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current")
+                        .header("If-None-Match", "\"" + v1.getPageId() + "\""))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(jsonPath("$.data.releaseId").value(v1.getPageId()))
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(8000));
+
+        // 历史快照详情 + 复制为草稿（新 componentId、保留配置与空条目、不改历史/当前指针）
+        ServicePageData releaseDetail = pageAppService.releaseDetail(v1.getPageId());
+        assertEquals("SERVICE_AFTER_SALES", releaseDetail.getComponents().get(1).getComponent()
+                .getComponentType().name());
+        List<String> releaseComponentIds = contentService.load(v1.getPageId()).stream()
+                .map(data -> data.getComponent().getComponentId()).toList();
+        ServicePageData copied = pageAppService.copyToDraft(v1.getPageId(), OPERATOR);
+        List<ServiceComponentData> copiedContent = contentService.load(copied.getPage().getPageId());
+        assertEquals(3, copiedContent.size());
+        assertEquals(8000, copiedContent.get(1).getComponent().getConfig().get("radiusMeters"));
+        assertEquals(Map.of("type", "H5", "url", h5Url),
+                copiedContent.get(1).getComponent().getConfig().get("imageTarget"));
+        assertTrue(copiedContent.get(1).getItems().isEmpty());
+        assertTrue(copiedContent.get(2).getItems().isEmpty());
+        assertFalse(releaseComponentIds.contains(copiedContent.get(1).getComponent().getComponentId()));
+        assertEquals(v1.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+
+        // 历史非法草稿（售后组件被塞入条目）发布二次校验 105024，不静默清空且整体回滚
+        String copiedAfterSalesId = copiedContent.get(1).getComponent().getComponentId();
+        jdbcTemplate.update("INSERT INTO cms_service_page_item (item_id, component_id, entry_key, title_key,"
+                + " target_type, login_required, sort_no, display_snapshot, create_time, modify_time)"
+                + " VALUES ('si_corrupt_after_sales', ?, 'edit', 'edit', 'NONE', 0, 10,"
+                + " JSON_OBJECT('entryKey', 'edit'), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))",
+                copiedAfterSalesId);
+        ServiceException publishBad = assertThrows(ServiceException.class, () -> publish(
+                "req-after-sales-bad", v1.getPageId(), copied.getPage().getLockVersion(),
+                "IMMEDIATE", null, null));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, publishBad.getErrorCode());
+        assertTrue(publishBad.getMessage().contains("items"));
+        assertEquals(1, count("SELECT COUNT(*) FROM cms_service_page WHERE page_code = 'SERVICE'"
+                + " AND page_version > 0"));
+        assertEquals(v1.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+        assertEquals(1, count("SELECT COUNT(*) FROM cms_service_page_item WHERE item_id ="
+                + " 'si_corrupt_after_sales'"));
+        jdbcTemplate.update("DELETE FROM cms_service_page_item WHERE item_id = 'si_corrupt_after_sales'");
+
+        // 发布 v2，再回滚：复制 v1 为新草稿并发布 v3，线上恢复 v1 配置
+        ServicePage v2 = publish("req-after-sales-2", v1.getPageId(),
+                copied.getPage().getLockVersion(), "IMMEDIATE", null, null);
+        assertEquals(2, v2.getPageVersion());
+        ServicePageData rollbackDraft = pageAppService.copyToDraft(v1.getPageId(), OPERATOR);
+        ServicePage v3 = publish("req-after-sales-rollback", v2.getPageId(),
+                rollbackDraft.getPage().getLockVersion(), "IMMEDIATE", null, null);
+        assertEquals(3, v3.getPageVersion());
+        ServicePageView afterRollback = mobileQueryAppService.current(Map.of());
+        assertEquals(v3.getPageId(), afterRollback.getReleaseId());
+        Map<String, Object> rollbackAfterSales = components(afterRollback.toView()).get(1);
+        assertEquals(8000, rollbackAfterSales.get("radiusMeters"));
+        assertEquals(Map.of("type", "H5", "url", h5Url), rollbackAfterSales.get("imageTarget"));
+        assertEquals(Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
+                "params", Map.of("dealershipCode", "D001")), rollbackAfterSales.get("storeTarget"));
+
+        // 定时发布与取消沿用既有治理（唯一待生效、当前不变）
+        ServicePage scheduled = publish("req-after-sales-sched", v3.getPageId(),
+                rollbackDraft.getPage().getLockVersion(), "SCHEDULED",
+                Instant.now().plus(3600, ChronoUnit.SECONDS), null);
+        assertEquals(ServicePageStatus.SCHEDULED, scheduled.getStatus());
+        assertEquals(v3.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+        ServicePage canceled = publishAppService.cancelSchedule(PAGE_CODE, OPERATOR);
+        assertEquals(ServicePageStatus.CANCELED, canceled.getStatus());
+        assertEquals(v3.getPageId(), pageRepository.findCurrentPage(PAGE_CODE).orElseThrow().getPageId());
+
+        // 立即下线：手机 105025，历史保留
+        ServicePage offline = publishAppService.offline(PAGE_CODE, OPERATOR, null,
+                "req-after-sales-off");
+        assertEquals(v3.getPageId(), offline.getPageId());
+        assertEquals(ServicePageStatus.OFFLINE, offline.getStatus());
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value(105025));
+    }
+
+    private ServicePageSaveCmd.Component afterSalesGrid() {
+        return grid(10, "convenient_service", 4, List.of(item("roadside_assistance", 10, null)));
+    }
+
+    private ServicePageSaveCmd.Component afterSalesComponent(int sortNo, Map<String, Object> config) {
+        return ServicePageSaveCmd.Component.builder()
+                .type("SERVICE_AFTER_SALES").sortNo(sortNo).config(config).build();
     }
 
     private ServicePageSaveCmd.Component energyGrid() {

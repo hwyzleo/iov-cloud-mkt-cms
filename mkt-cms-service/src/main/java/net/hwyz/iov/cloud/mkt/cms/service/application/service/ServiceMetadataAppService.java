@@ -6,6 +6,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceConditionOperator;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceIconKind;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServicePublishType;
 import net.hwyz.iov.cloud.mkt.cms.service.common.enums.ServiceTargetType;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceAfterSalesRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 import net.hwyz.iov.cloud.mkt.cms.service.infrastructure.config.ServiceProperties;
 import org.springframework.stereotype.Service;
@@ -64,6 +65,8 @@ public class ServiceMetadataAppService {
         view.put("gridPropKeys", sorted(properties.getGridPropKeys()));
         // MKT-CMS-DSN-CR-014 §3：能源组件固定文案 key（不可配置为标题），与服务端校验同源
         view.put("energyFixedTextKeys", new ArrayList<>(ServiceEnergyRules.FIXED_TEXT_KEYS));
+        // MKT-CMS-DSN-CR-016 §4：售后服务组件固定文案 key，与校验同源
+        view.put("afterSalesFixedTextKeys", new ArrayList<>(ServiceAfterSalesRules.FIXED_TEXT_KEYS));
 
         Map<String, Object> constraints = new LinkedHashMap<>();
         constraints.put("maxComponents", properties.getMaxComponents());
@@ -92,6 +95,13 @@ public class ServiceMetadataAppService {
         constraints.put("energyTitleKeys", new ArrayList<>(ServiceEnergyRules.TITLE_KEYS));
         // MKT-CMS-DSN-CR-014 v0.3 §3：三个跳转位允许的目标类型（白名单继续复用 allowedH5Origins/nativeRouteCodes/nativeParamKeys）
         constraints.put("energyTargetTypes", new ArrayList<>(ServiceEnergyRules.TARGET_TYPES));
+        // MKT-CMS-DSN-CR-016 §4：售后服务组件约束与目标类型（与 ServiceAfterSalesRules 同源）
+        Map<String, Object> afterSalesRadiusMeters = new LinkedHashMap<>();
+        afterSalesRadiusMeters.put("min", ServiceAfterSalesRules.RADIUS_MIN);
+        afterSalesRadiusMeters.put("max", ServiceAfterSalesRules.RADIUS_MAX);
+        afterSalesRadiusMeters.put("default", ServiceAfterSalesRules.RADIUS_DEFAULT);
+        constraints.put("afterSalesRadiusMeters", afterSalesRadiusMeters);
+        constraints.put("afterSalesTargetTypes", new ArrayList<>(ServiceAfterSalesRules.TARGET_TYPES));
         view.put("constraints", constraints);
         return view;
     }

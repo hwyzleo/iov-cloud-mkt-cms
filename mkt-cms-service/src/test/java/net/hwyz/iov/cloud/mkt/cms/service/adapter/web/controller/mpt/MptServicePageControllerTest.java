@@ -233,8 +233,8 @@ class MptServicePageControllerTest {
         Map<String, Object> metadata = metadataAppService.metadata();
         assertEquals(1, metadata.get("schemaVersion"));
         assertEquals("SERVICE", metadata.get("pageCode"));
-        assertEquals(List.of("SERVICE_GRID", "SERVICE_BANNER", "SERVICE_NOTICE", "SERVICE_ENERGY"),
-                metadata.get("componentTypes"));
+        assertEquals(List.of("SERVICE_GRID", "SERVICE_BANNER", "SERVICE_NOTICE", "SERVICE_ENERGY",
+                "SERVICE_AFTER_SALES"), metadata.get("componentTypes"));
         assertEquals(List.of("NATIVE", "H5", "NONE"), metadata.get("targetTypes"));
         assertEquals(List.of("IMMEDIATE", "SCHEDULED"), metadata.get("publishTypes"));
         assertEquals(List.of("RESOURCE_KEY", "IMAGE_URL"), metadata.get("iconKinds"));
@@ -323,9 +323,43 @@ class MptServicePageControllerTest {
         allEnergyKeys.addAll((List<String>) metadata.get("energyFixedTextKeys"));
         assertEquals(6, new java.util.LinkedHashSet<>(allEnergyKeys).size());
         assertEquals(6, allEnergyKeys.size());
+        // MKT-CMS-DSN-CR-016 §4：售后服务组件约束、目标类型与固定文案 key
+        Map<String, Object> afterSalesRadius = new LinkedHashMap<>();
+        afterSalesRadius.put("min", 100);
+        afterSalesRadius.put("max", 50000);
+        afterSalesRadius.put("default", 5000);
+        assertEquals(afterSalesRadius, constraints.get("afterSalesRadiusMeters"));
+        assertEquals(List.of("NATIVE", "H5", "NONE"), constraints.get("afterSalesTargetTypes"));
+        assertEquals(List.of("service_after_sales_booking", "service_after_sales_paused",
+                "service_after_sales_more", "service_after_sales_empty", "service_after_sales_error",
+                "service_after_sales_login_required", "service_after_sales_unbound",
+                "service_after_sales_location_unauthorized", "service_after_sales_location_unavailable",
+                "service_after_sales_location_last_known"), metadata.get("afterSalesFixedTextKeys"));
+        assertEquals(10, new java.util.LinkedHashSet<>(
+                (List<String>) metadata.get("afterSalesFixedTextKeys")).size());
+        // 目标白名单继续复用既有字段，不新增重复字段
+        org.junit.jupiter.api.Assertions.assertTrue(metadata.containsKey("allowedH5Origins"));
+        org.junit.jupiter.api.Assertions.assertTrue(metadata.containsKey("nativeRouteCodes"));
+        org.junit.jupiter.api.Assertions.assertTrue(metadata.containsKey("nativeParamKeys"));
         String json = JsonTestSupport.objectMapper().valueToTree(metadata).toString();
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("能源服务"));
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("售后服务"));
+    }
+
+    @Test
+    @DisplayName("NATIVE 白名单部署配置：元数据返回三个售后 routeCode 与 dealershipCode，保留精确值")
+    void 售后NATIVE白名单元数据返回() {
+        ServiceProperties properties = new ServiceProperties();
+        properties.setNativeRouteCodes(List.of("service.aftersales.store",
+                "service.aftersales.storeList", "service.aftersales.booking"));
+        properties.setNativeParamKeys(List.of("dealershipCode"));
+        Map<String, Object> metadata = new ServiceMetadataAppService(properties).metadata();
+        assertEquals(List.of("service.aftersales.booking", "service.aftersales.store",
+                "service.aftersales.storeList"), metadata.get("nativeRouteCodes"));
+        assertEquals(List.of("dealershipCode"), metadata.get("nativeParamKeys"));
+        // 只复用既有白名单字段，不新增重复字段
+        org.junit.jupiter.api.Assertions.assertFalse(metadata.containsKey("afterSalesNativeRouteCodes"));
+        org.junit.jupiter.api.Assertions.assertFalse(metadata.containsKey("afterSalesNativeParamKeys"));
     }
 
     @Test

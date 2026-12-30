@@ -15,6 +15,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePage;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageComponent;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServicePageItem;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.model.ServiceTarget;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceAfterSalesRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceConditionValidator;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceContentHash;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
@@ -50,6 +51,8 @@ public class ServicePageValidator {
     private static final Set<String> NOTICE_CONFIG_KEYS = Set.of("titleKey", "bodyKey");
     private static final Set<String> ENERGY_CONFIG_KEYS = Set.of("titleKey", "visible", "radiusMeters",
             "onlyAvailable", "sourceScope", "mapTarget", "stationTarget", "moreTarget");
+    private static final Set<String> AFTER_SALES_CONFIG_KEYS = Set.of("imageUrl", "visible", "radiusMeters",
+            "imageTarget", "storeTarget", "bookingTarget", "moreTarget");
 
     private final ServiceProperties properties;
     private final ServiceMediaValidator mediaValidator;
@@ -361,6 +364,7 @@ public class ServicePageValidator {
             case SERVICE_BANNER -> BANNER_CONFIG_KEYS;
             case SERVICE_NOTICE -> NOTICE_CONFIG_KEYS;
             case SERVICE_ENERGY -> ENERGY_CONFIG_KEYS;
+            case SERVICE_AFTER_SALES -> AFTER_SALES_CONFIG_KEYS;
         };
         for (String key : config.keySet()) {
             if (!allowed.contains(key)) {
@@ -453,8 +457,51 @@ public class ServicePageValidator {
                 normalized.put("bodyKey", bodyKey);
             }
             case SERVICE_ENERGY -> normalizeEnergyConfig(config, path, normalized);
+            case SERVICE_AFTER_SALES -> normalizeAfterSalesConfig(config, path, normalized);
         }
         return normalized;
+    }
+
+    /**
+     * 售后服务组件受控配置校验与缺省补齐（MKT-CMS-DSN-CR-016 §3）。
+     * <p>
+     * imageUrl 必填且经素材白名单校验；visible 严格布尔缺省 true；radiusMeters 严格整数
+     * 100～50000 缺省 5000；四个跳转位缺省/null/type=NONE 归一 {type:"NONE"}，非法 105024。
+     * 缺省值仅在字段缺失或为 null 时补齐；任何非法/越界取值直接 105024，不静默纠正。
+     *
+     * @param config     原始配置
+     * @param path       错误路径
+     * @param normalized 规范化输出
+     */
+    private void normalizeAfterSalesConfig(Map<String, Object> config, String path,
+                                           Map<String, Object> normalized) {
+        Object rawImageUrl = config.get("imageUrl");
+        if (rawImageUrl != null && !(rawImageUrl instanceof String)) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".config.imageUrl 必须为字符串");
+        }
+        String imageUrl = rawImageUrl == null ? null : (String) rawImageUrl;
+        mediaValidator.validateAssetUrl(imageUrl, "售后组件 imageUrl");
+        normalized.put("imageUrl", imageUrl.trim());
+        normalized.put("visible", energyBoolean(config.get("visible"),
+                ServiceAfterSalesRules.VISIBLE_DEFAULT, path + ".config.visible"));
+        int radius = energyInt(config.get("radiusMeters"), ServiceAfterSalesRules.RADIUS_DEFAULT,
+                path + ".config.radiusMeters");
+        if (radius < ServiceAfterSalesRules.RADIUS_MIN || radius > ServiceAfterSalesRules.RADIUS_MAX) {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".config.radiusMeters 必须在 " + ServiceAfterSalesRules.RADIUS_MIN + "～"
+                            + ServiceAfterSalesRules.RADIUS_MAX + " 米之间");
+        }
+        normalized.put("radiusMeters", radius);
+        // MKT-CMS-DSN-CR-016 §3：四个可选跳转位缺省/null/type=NONE 归一 {type:"NONE"}，非法 105024
+        normalized.put("imageTarget", normalizeEnergyTarget(config.get("imageTarget"),
+                path + ".config.imageTarget"));
+        normalized.put("storeTarget", normalizeEnergyTarget(config.get("storeTarget"),
+                path + ".config.storeTarget"));
+        normalized.put("bookingTarget", normalizeEnergyTarget(config.get("bookingTarget"),
+                path + ".config.bookingTarget"));
+        normalized.put("moreTarget", normalizeEnergyTarget(config.get("moreTarget"),
+                path + ".config.moreTarget"));
     }
 
     /**

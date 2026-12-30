@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceAfterSalesRules;
 import net.hwyz.iov.cloud.mkt.cms.service.domain.service.ServiceEnergyRules;
 
 import java.util.LinkedHashMap;
@@ -38,7 +39,7 @@ public class ServiceComponentView {
     private String bodyKey;
 
     /**
-     * 能源组件搜索半径（米，SERVICE_ENERGY 专用）
+     * 搜索半径（米，SERVICE_ENERGY / SERVICE_AFTER_SALES 专用）
      */
     private Integer radiusMeters;
 
@@ -67,6 +68,26 @@ public class ServiceComponentView {
      */
     private Map<String, Object> moreTarget;
 
+    /**
+     * 售后服务组件展示图片 URL（SERVICE_AFTER_SALES 专用）
+     */
+    private String imageUrl;
+
+    /**
+     * 售后服务组件点击图片区域跳转目标（SERVICE_AFTER_SALES 专用）
+     */
+    private Map<String, Object> imageTarget;
+
+    /**
+     * 售后服务组件点击门店信息区域跳转目标（SERVICE_AFTER_SALES 专用）
+     */
+    private Map<String, Object> storeTarget;
+
+    /**
+     * 售后服务组件点击预约按钮跳转目标（SERVICE_AFTER_SALES 专用）
+     */
+    private Map<String, Object> bookingTarget;
+
     private boolean visible;
 
     private List<Map<String, Object>> items;
@@ -81,6 +102,18 @@ public class ServiceComponentView {
         view.put("componentId", componentId);
         view.put("type", type);
         view.put("sortNo", sortNo);
+        if ("SERVICE_AFTER_SALES".equals(type)) {
+            // MKT-CMS-DSN-CR-016 §6：组件层平铺字段、零条目无 items，不输出 titleKey/conditions/targeting
+            view.put("imageUrl", imageUrl);
+            view.put("visible", visible);
+            view.put("radiusMeters", radiusMeters == null
+                    ? ServiceAfterSalesRules.RADIUS_DEFAULT : radiusMeters);
+            view.put("imageTarget", ServiceAfterSalesRules.targetView(imageTarget));
+            view.put("storeTarget", ServiceAfterSalesRules.targetView(storeTarget));
+            view.put("bookingTarget", ServiceAfterSalesRules.targetView(bookingTarget));
+            view.put("moreTarget", ServiceAfterSalesRules.targetView(moreTarget));
+            return view;
+        }
         view.put("titleKey", titleKey);
         if ("SERVICE_ENERGY".equals(type)) {
             // MKT-CMS-DSN-CR-014 §4：组件层平铺字段、零条目无 items，绝不下发 conditions

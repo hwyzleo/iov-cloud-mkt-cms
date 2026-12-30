@@ -33,7 +33,8 @@ public class MptExploreAssetController {
      * @param request 申请请求
      * @return 上传参数
      */
-    @RequiresPermissions(value = {"mkt:cms:explore:add", "mkt:cms:explore:edit"}, logical = Logical.OR)
+    @RequiresPermissions(value = {"mkt:cms:explore:add", "mkt:cms:explore:edit",
+            "mkt:cms:service:add", "mkt:cms:service:edit"}, logical = Logical.OR)
     @PostMapping("/uploads")
     public ApiResponse<Map<String, Object>> generate(@RequestBody @Valid ExploreAssetUploadRequest request) {
         return ApiResponse.ok(assetAppService.generate(request.getOriginalFilename(),
@@ -46,7 +47,8 @@ public class MptExploreAssetController {
      * @param objectId 上传任务标识
      * @return 已确认素材信息
      */
-    @RequiresPermissions(value = {"mkt:cms:explore:add", "mkt:cms:explore:edit"}, logical = Logical.OR)
+    @RequiresPermissions(value = {"mkt:cms:explore:add", "mkt:cms:explore:edit",
+            "mkt:cms:service:add", "mkt:cms:service:edit"}, logical = Logical.OR)
     @PostMapping("/uploads/{objectId}/complete")
     public ApiResponse<Map<String, Object>> complete(@PathVariable("objectId") String objectId) {
         return ApiResponse.ok(assetAppService.complete(objectId));

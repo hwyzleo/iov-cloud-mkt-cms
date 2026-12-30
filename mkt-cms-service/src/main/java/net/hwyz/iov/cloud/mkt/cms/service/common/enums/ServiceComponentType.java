@@ -8,6 +8,7 @@ import net.hwyz.iov.cloud.mkt.cms.service.common.exception.ServiceException;
  * <p>
  * MKT-CMS-DSN-CR-013 §27.3 / D-032-3：受控注册表组件；
  * MKT-CMS-DSN-CR-014 §2：追加动态零条目组件 SERVICE_ENERGY。
+ * MKT-CMS-DSN-CR-016 §3：追加动态零条目组件 SERVICE_AFTER_SALES。
  * 不支持可执行任意脚本或任意嵌套的低代码组件。
  *
  * @author hwyz_leo
@@ -32,15 +33,20 @@ public enum ServiceComponentType {
     /**
      * 能源服务（动态组件，零条目；组件层平铺受控配置，能源数据由端侧直连能源域）
      */
-    SERVICE_ENERGY;
+    SERVICE_ENERGY,
 
     /**
-     * 是否必须为空条目（公告纯静态、能源动态组件均不支持条目）
+     * 售后服务（动态组件，零条目；组件层平铺受控配置，门店/定位数据由端侧直连业务域）
+     */
+    SERVICE_AFTER_SALES;
+
+    /**
+     * 是否必须为空条目（公告纯静态、能源/售后动态组件均不支持条目）
      *
      * @return true 表示禁止条目
      */
     public boolean zeroItem() {
-        return this == SERVICE_NOTICE || this == SERVICE_ENERGY;
+        return this == SERVICE_NOTICE || this == SERVICE_ENERGY || this == SERVICE_AFTER_SALES;
     }
 
     /**
@@ -49,7 +55,7 @@ public enum ServiceComponentType {
      * @return true 表示动态组件
      */
     public boolean dynamic() {
-        return this == SERVICE_ENERGY;
+        return this == SERVICE_ENERGY || this == SERVICE_AFTER_SALES;
     }
 
     /**
