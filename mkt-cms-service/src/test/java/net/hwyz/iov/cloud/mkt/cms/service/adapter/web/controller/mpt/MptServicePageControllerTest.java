@@ -330,6 +330,7 @@ class MptServicePageControllerTest {
         afterSalesRadius.put("default", 5000);
         assertEquals(afterSalesRadius, constraints.get("afterSalesRadiusMeters"));
         assertEquals(List.of("NATIVE", "H5", "NONE"), constraints.get("afterSalesTargetTypes"));
+        assertEquals(List.of("service_after_sales_title"), constraints.get("afterSalesTitleKeys"));
         assertEquals(List.of("service_after_sales_booking", "service_after_sales_paused",
                 "service_after_sales_more", "service_after_sales_empty", "service_after_sales_error",
                 "service_after_sales_login_required", "service_after_sales_unbound",
@@ -337,6 +338,9 @@ class MptServicePageControllerTest {
                 "service_after_sales_location_last_known"), metadata.get("afterSalesFixedTextKeys"));
         assertEquals(10, new java.util.LinkedHashSet<>(
                 (List<String>) metadata.get("afterSalesFixedTextKeys")).size());
+        // titleKey 为可配置 key，不属于固定文案 10 key
+        org.junit.jupiter.api.Assertions.assertFalse(
+                ((List<String>) metadata.get("afterSalesFixedTextKeys")).contains("service_after_sales_title"));
         // 目标白名单继续复用既有字段，不新增重复字段
         org.junit.jupiter.api.Assertions.assertTrue(metadata.containsKey("allowedH5Origins"));
         org.junit.jupiter.api.Assertions.assertTrue(metadata.containsKey("nativeRouteCodes"));

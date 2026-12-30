@@ -51,8 +51,8 @@ public class ServicePageValidator {
     private static final Set<String> NOTICE_CONFIG_KEYS = Set.of("titleKey", "bodyKey");
     private static final Set<String> ENERGY_CONFIG_KEYS = Set.of("titleKey", "visible", "radiusMeters",
             "onlyAvailable", "sourceScope", "mapTarget", "stationTarget", "moreTarget");
-    private static final Set<String> AFTER_SALES_CONFIG_KEYS = Set.of("imageUrl", "visible", "radiusMeters",
-            "imageTarget", "storeTarget", "bookingTarget", "moreTarget");
+    private static final Set<String> AFTER_SALES_CONFIG_KEYS = Set.of("titleKey", "imageUrl", "visible",
+            "radiusMeters", "imageTarget", "storeTarget", "bookingTarget", "moreTarget");
 
     private final ServiceProperties properties;
     private final ServiceMediaValidator mediaValidator;
@@ -475,6 +475,25 @@ public class ServicePageValidator {
      */
     private void normalizeAfterSalesConfig(Map<String, Object> config, String path,
                                            Map<String, Object> normalized) {
+        // MKT-CMS-DSN-CR-016 §13：titleKey 缺省/null 归一默认 key；显式空白归一 ""；其他值严格 105024
+        Object rawTitleKey = config.get("titleKey");
+        if (rawTitleKey == null) {
+            normalized.put("titleKey", ServiceAfterSalesRules.TITLE_KEY);
+        } else if (rawTitleKey instanceof String titleText) {
+            String trimmedTitle = titleText.trim();
+            if (trimmedTitle.isEmpty()) {
+                normalized.put("titleKey", "");
+            } else if (ServiceAfterSalesRules.TITLE_KEY.equals(trimmedTitle)) {
+                normalized.put("titleKey", ServiceAfterSalesRules.TITLE_KEY);
+            } else {
+                throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                        path + ".config.titleKey 仅支持 " + ServiceAfterSalesRules.TITLE_KEYS
+                                + ": " + titleText);
+            }
+        } else {
+            throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,
+                    path + ".config.titleKey 必须为字符串");
+        }
         Object rawImageUrl = config.get("imageUrl");
         if (rawImageUrl != null && !(rawImageUrl instanceof String)) {
             throw new ServiceException(ServiceErrorCode.SERVICE_INVALID_ARGUMENT,

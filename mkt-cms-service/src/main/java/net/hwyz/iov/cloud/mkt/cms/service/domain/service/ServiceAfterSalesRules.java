@@ -35,6 +35,38 @@ public final class ServiceAfterSalesRules {
             "service_after_sales_location_last_known");
 
     /**
+     * 售后服务组件默认可配置标题文案 key（MKT-CMS-DSN-CR-016 §13）
+     */
+    public static final String TITLE_KEY = "service_after_sales_title";
+
+    /**
+     * 售后服务组件允许配置的标题文案 key 白名单（与保存/发布校验、元数据同源）
+     */
+    public static final List<String> TITLE_KEYS = List.of(TITLE_KEY);
+
+    /**
+     * 读取路径标题文案 key 兼容解析（旧配置缺字段/null 默认显示标题；显式空白隐藏；未知值安全回退默认）。
+     *
+     * @param storedRaw 持久化配置中的 titleKey 原始值
+     * @return 规范化标题 key（绝不为 null；显式清空返回空串）
+     */
+    public static String titleKeyForView(Object storedRaw) {
+        if (storedRaw == null) {
+            return TITLE_KEY;
+        }
+        if (storedRaw instanceof String text) {
+            String trimmed = text.trim();
+            if (trimmed.isEmpty()) {
+                return "";
+            }
+            // 合法值与未知脏数据均收敛到安全默认，绝不透传未知 key
+            return TITLE_KEY;
+        }
+        // 非字符串脏数据容错，不输出未知值，回退安全默认
+        return TITLE_KEY;
+    }
+
+    /**
      * 售后服务组件搜索半径最小值（米）
      */
     public static final int RADIUS_MIN = 100;

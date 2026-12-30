@@ -188,7 +188,7 @@ class MobileServiceControllerTest {
                         "params", Map.of("dealershipCode", "D001"))))
                 .bookingTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
                 .moreTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
-                .titleKey("should-not-leak").items(List.of()).build();
+                .titleKey("service_after_sales_title").items(List.of()).build();
         ServiceComponentView grid = ServiceComponentView.builder()
                 .type("SERVICE_GRID").componentId("sc_grid").sortNo(10)
                 .titleKey("convenient_service").style("ICON_GRID").columns(4).visible(true)
@@ -225,7 +225,8 @@ class MobileServiceControllerTest {
                         .value("D001"))
                 .andExpect(jsonPath("$.data.components[1].bookingTarget.type").value("NONE"))
                 .andExpect(jsonPath("$.data.components[1].moreTarget.type").value("NONE"))
-                .andExpect(jsonPath("$.data.components[1].titleKey").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].titleKey")
+                        .value("service_after_sales_title"))
                 .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
                 .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist())
                 .andExpect(jsonPath("$.data.targeting").doesNotExist());
@@ -236,6 +237,45 @@ class MobileServiceControllerTest {
                 .andExpect(header().doesNotExist("ETag"))
                 .andExpect(jsonPath("$.data.components[1].imageUrl")
                         .value("https://assets.example/after-sales.png"));
+    }
+
+    @Test
+    @DisplayName("SERVICE_AFTER_SALES 平铺 titleKey：缺省兜底默认、显式空串输出空串")
+    void 售后标题字段平铺() throws Exception {
+        ServiceComponentView defaultTitle = ServiceComponentView.builder()
+                .type("SERVICE_AFTER_SALES").componentId("sc_after_sales_default").sortNo(40)
+                .imageUrl("https://assets.example/after-sales.png")
+                .visible(true).radiusMeters(5000)
+                .imageTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .storeTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .bookingTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .moreTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .items(List.of()).build();
+        ServiceComponentView clearedTitle = ServiceComponentView.builder()
+                .type("SERVICE_AFTER_SALES").componentId("sc_after_sales_cleared").sortNo(50)
+                .titleKey("")
+                .imageUrl("https://assets.example/after-sales-2.png")
+                .visible(true).radiusMeters(5000)
+                .imageTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .storeTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .bookingTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .moreTarget(new LinkedHashMap<>(Map.of("type", "NONE")))
+                .items(List.of()).build();
+        ServicePageView page = ServicePageView.builder()
+                .pageCode("SERVICE").releaseId("sr_after_sales_titles")
+                .publishedAt("2026-12-30T10:00:00Z")
+                .components(List.of(defaultTitle, clearedTitle)).build();
+        when(mobileQueryAppService.current(anyMap())).thenReturn(page);
+
+        mockMvc.perform(get("/api/mobile/service/v1/pages/current"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("ETag"))
+                .andExpect(jsonPath("$.data.components[0].type").value("SERVICE_AFTER_SALES"))
+                .andExpect(jsonPath("$.data.components[0].titleKey").value("service_after_sales_title"))
+                .andExpect(jsonPath("$.data.components[1].type").value("SERVICE_AFTER_SALES"))
+                .andExpect(jsonPath("$.data.components[1].titleKey").value(""))
+                .andExpect(jsonPath("$.data.components[0].items").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].items").doesNotExist());
     }
 
     @Test

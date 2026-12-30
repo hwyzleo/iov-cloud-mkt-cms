@@ -200,10 +200,10 @@ class ServicePageAppServiceTest {
                 "params", Map.of("dealershipCode", "D001")), afterSalesView.get("storeTarget"));
         assertEquals(Map.of("type", "NONE"), afterSalesView.get("bookingTarget"));
         assertEquals(Map.of("type", "NONE"), afterSalesView.get("moreTarget"));
-        assertEquals(List.of("componentId", "type", "sortNo", "imageUrl", "visible", "radiusMeters",
-                "imageTarget", "storeTarget", "bookingTarget", "moreTarget"),
+        assertEquals("service_after_sales_title", afterSalesView.get("titleKey"));
+        assertEquals(List.of("componentId", "type", "sortNo", "titleKey", "imageUrl", "visible",
+                "radiusMeters", "imageTarget", "storeTarget", "bookingTarget", "moreTarget"),
                 List.copyOf(afterSalesView.keySet()));
-        assertFalse(afterSalesView.containsKey("titleKey"));
         assertFalse(afterSalesView.containsKey("items"));
         assertFalse(afterSalesView.containsKey("conditions"));
         assertFalse(afterSalesView.containsKey("targeting"));

@@ -102,6 +102,8 @@ public class ServiceMetadataAppService {
         afterSalesRadiusMeters.put("default", ServiceAfterSalesRules.RADIUS_DEFAULT);
         constraints.put("afterSalesRadiusMeters", afterSalesRadiusMeters);
         constraints.put("afterSalesTargetTypes", new ArrayList<>(ServiceAfterSalesRules.TARGET_TYPES));
+        // MKT-CMS-DSN-CR-016 §13：售后服务组件可配置标题文案 key 白名单（与保存/发布校验同源）
+        constraints.put("afterSalesTitleKeys", new ArrayList<>(ServiceAfterSalesRules.TITLE_KEYS));
         view.put("constraints", constraints);
         return view;
     }

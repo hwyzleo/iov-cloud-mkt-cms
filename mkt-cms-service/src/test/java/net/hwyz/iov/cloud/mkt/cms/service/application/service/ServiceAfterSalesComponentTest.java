@@ -98,6 +98,9 @@ class ServiceAfterSalesComponentTest {
                 "service_after_sales_location_last_known");
         assertEquals(expected, ServiceAfterSalesRules.FIXED_TEXT_KEYS);
         assertEquals(10, new HashSet<>(ServiceAfterSalesRules.FIXED_TEXT_KEYS).size());
+        assertFalse(ServiceAfterSalesRules.FIXED_TEXT_KEYS.contains(ServiceAfterSalesRules.TITLE_KEY));
+        assertEquals("service_after_sales_title", ServiceAfterSalesRules.TITLE_KEY);
+        assertEquals(List.of("service_after_sales_title"), ServiceAfterSalesRules.TITLE_KEYS);
         assertEquals(List.of("imageTarget", "storeTarget", "bookingTarget", "moreTarget"),
                 ServiceAfterSalesRules.TARGET_FIELDS);
         assertEquals(List.of("NATIVE", "H5", "NONE"), ServiceAfterSalesRules.TARGET_TYPES);
@@ -115,14 +118,14 @@ class ServiceAfterSalesComponentTest {
         ServicePageValidator.ValidatedContent content = validate(config);
         ServiceComponentData data = afterSalesData(content);
         Map<String, Object> normalized = data.getComponent().getConfig();
-        assertEquals(List.of("imageUrl", "visible", "radiusMeters", "imageTarget", "storeTarget",
-                "bookingTarget", "moreTarget"), List.copyOf(normalized.keySet()));
+        assertEquals(List.of("titleKey", "imageUrl", "visible", "radiusMeters", "imageTarget",
+                "storeTarget", "bookingTarget", "moreTarget"), List.copyOf(normalized.keySet()));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, normalized.get("titleKey"));
         assertEquals(IMAGE_URL, normalized.get("imageUrl"));
         assertEquals(true, normalized.get("visible"));
         assertEquals(5000, normalized.get("radiusMeters"));
         assertAllNone(normalized);
         assertFalse(normalized.containsKey("sortNo"));
-        assertFalse(normalized.containsKey("titleKey"));
         assertEquals(40, data.getComponent().getSortNo());
         assertTrue(data.getItems().isEmpty());
 
@@ -218,9 +221,9 @@ class ServiceAfterSalesComponentTest {
     }
 
     @Test
-    @DisplayName("config 键白名单：未知字段 105024（含 sortNo/titleKey/sourceScope/onlyAvailable）")
+    @DisplayName("config 键白名单：未知字段 105024（含 sortNo/sourceScope/onlyAvailable）")
     void 未知配置项() {
-        for (String key : List.of("sortNo", "titleKey", "sourceScope", "onlyAvailable", "columns", "unknown")) {
+        for (String key : List.of("sortNo", "sourceScope", "onlyAvailable", "columns", "unknown")) {
             Map<String, Object> config = imageConfig();
             config.put(key, key.equals("sortNo") ? 40 : "x");
             ServiceException exception = assertThrows(ServiceException.class, () -> validate(config),
@@ -228,6 +231,60 @@ class ServiceAfterSalesComponentTest {
             assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
             assertTrue(exception.getMessage().contains(key),
                     "错误信息应指出未知字段 " + key + ": " + exception.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("titleKey 矩阵：缺省/null 归一默认；空白归一空串；合法值通过；非法非空/非字符串 105024")
+    void titleKey矩阵() {
+        // 缺字段 -> 存储默认 service_after_sales_title
+        Map<String, Object> missing = imageConfig();
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                afterSalesData(validate(missing)).getComponent().getConfig().get("titleKey"));
+
+        // null -> 存储默认
+        Map<String, Object> nullValue = imageConfig();
+        nullValue.put("titleKey", null);
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                afterSalesData(validate(nullValue)).getComponent().getConfig().get("titleKey"));
+
+        // 显式空串/空白 -> 存储 ""（区别于缺字段）
+        for (String blank : List.of("", "   ", "\t\n ")) {
+            Map<String, Object> config = imageConfig();
+            config.put("titleKey", blank);
+            Map<String, Object> normalized = afterSalesData(validate(config)).getComponent().getConfig();
+            assertEquals("", normalized.get("titleKey"), "空白 titleKey 应归一为空串: [" + blank + "]");
+        }
+
+        // 合法值（含首尾空白）通过并归一为白名单 key
+        for (String valid : List.of("service_after_sales_title", "  service_after_sales_title  ")) {
+            Map<String, Object> config = imageConfig();
+            config.put("titleKey", valid);
+            assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                    afterSalesData(validate(config)).getComponent().getConfig().get("titleKey"));
+        }
+
+        // 非法非空字符串 -> 105024
+        for (String invalid : List.of("foo", "service_energy_title", "service_after_sales_booking")) {
+            Map<String, Object> config = imageConfig();
+            config.put("titleKey", invalid);
+            ServiceException exception = assertThrows(ServiceException.class, () -> validate(config),
+                    "非法 titleKey 应拒绝: " + invalid);
+            assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
+            assertTrue(exception.getMessage().contains("titleKey"),
+                    "错误信息应指出 titleKey: " + exception.getMessage());
+        }
+
+        // 非字符串类型（数字/布尔/对象/数组）-> 105024
+        for (Object invalid : new Object[]{1, 0, true, false, Map.of("key", "service_after_sales_title"),
+                List.of("service_after_sales_title")}) {
+            Map<String, Object> config = imageConfig();
+            config.put("titleKey", invalid);
+            ServiceException exception = assertThrows(ServiceException.class, () -> validate(config),
+                    "非法 titleKey 类型应拒绝: " + invalid);
+            assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
+            assertTrue(exception.getMessage().contains("titleKey"),
+                    "错误信息应指出 titleKey: " + exception.getMessage());
         }
     }
 
@@ -459,6 +516,7 @@ class ServiceAfterSalesComponentTest {
                 legacyCmd.getTargeting(),
                 List.of(gridComponent(), legacyCmd.getComponents().get(0)), OPERATOR, NOW))
                 .getComponent().getConfig();
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, legacyPublished.get("titleKey"));
         assertEquals(5000, legacyPublished.get("radiusMeters"));
         assertEquals(true, legacyPublished.get("visible"));
         assertAllNone(legacyPublished);
@@ -553,6 +611,27 @@ class ServiceAfterSalesComponentTest {
         Map<String, Object> moreTargetChanged = new LinkedHashMap<>(base);
         moreTargetChanged.put("moreTarget", target("H5", "https://h5.example/after-sales/more-v2"));
         assertHashChanged(baseHashes, hashes(moreTargetChanged), "moreTarget");
+
+        // titleKey：缺省归一默认值与显式默认同哈希；显式空串与默认值可区分并改变哈希
+        Map<String, Object> explicitDefault = new LinkedHashMap<>(base);
+        explicitDefault.put("titleKey", ServiceAfterSalesRules.TITLE_KEY);
+        assertEquals(baseHashes.componentHash, hashes(explicitDefault).componentHash);
+        assertEquals(baseHashes.pageHash, hashes(explicitDefault).pageHash);
+
+        Map<String, Object> emptyTitle = new LinkedHashMap<>(base);
+        emptyTitle.put("titleKey", "");
+        Hashes emptyHashes = hashes(emptyTitle);
+        assertHashChanged(baseHashes, emptyHashes, "titleKey(默认→空串)");
+
+        Map<String, Object> blankTitle = new LinkedHashMap<>(base);
+        blankTitle.put("titleKey", "   ");
+        assertEquals(emptyHashes.componentHash, hashes(blankTitle).componentHash);
+
+        // 非法 titleKey 不因哈希路径被静默接受
+        Map<String, Object> illegalTitle = new LinkedHashMap<>(base);
+        illegalTitle.put("titleKey", "foo");
+        ServiceException exception = assertThrows(ServiceException.class, () -> hashes(illegalTitle));
+        assertEquals(ServiceErrorCode.SERVICE_INVALID_ARGUMENT, exception.getErrorCode());
     }
 
     private void assertHashChanged(Hashes base, Hashes changed, String field) {

@@ -1060,6 +1060,14 @@ class ServicePageFlowIT {
         badNative.put("storeTarget", Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
                 "params", Map.of("dealershipcode", "D001")));
         invalidConfigs.add(badNative);
+        Map<String, Object> badTitleKey = new LinkedHashMap<>();
+        badTitleKey.put("imageUrl", "https://assets.example/after-sales.png");
+        badTitleKey.put("titleKey", "foo");
+        invalidConfigs.add(badTitleKey);
+        Map<String, Object> badTitleType = new LinkedHashMap<>();
+        badTitleType.put("imageUrl", "https://assets.example/after-sales.png");
+        badTitleType.put("titleKey", 123);
+        invalidConfigs.add(badTitleType);
         for (Map<String, Object> config : invalidConfigs) {
             ServiceException error = assertThrows(ServiceException.class, () -> saveDraft(0, List.of(),
                     List.of(afterSalesGrid(), afterSalesComponent(40, config))));
@@ -1076,6 +1084,7 @@ class ServicePageFlowIT {
 
         // 草稿保存：显式四目标 + 默认缺省组件；配置不含 sortNo，items 空
         Map<String, Object> configured = new LinkedHashMap<>();
+        configured.put("titleKey", "");
         configured.put("imageUrl", "https://assets.example/after-sales.png");
         configured.put("visible", true);
         configured.put("radiusMeters", 8000);
@@ -1094,8 +1103,9 @@ class ServicePageFlowIT {
         assertEquals(3, saved.size());
         ServiceComponentData configuredData = saved.get(1);
         Map<String, Object> savedConfig = configuredData.getComponent().getConfig();
-        assertEquals(List.of("imageUrl", "visible", "radiusMeters", "imageTarget", "storeTarget",
-                "bookingTarget", "moreTarget"), List.copyOf(savedConfig.keySet()));
+        assertEquals(List.of("titleKey", "imageUrl", "visible", "radiusMeters", "imageTarget",
+                "storeTarget", "bookingTarget", "moreTarget"), List.copyOf(savedConfig.keySet()));
+        assertEquals("", savedConfig.get("titleKey"));
         assertEquals(8000, savedConfig.get("radiusMeters"));
         assertEquals(Map.of("type", "H5", "url", h5Url), savedConfig.get("imageTarget"));
         assertEquals(Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",
@@ -1104,6 +1114,7 @@ class ServicePageFlowIT {
         assertFalse(savedConfig.containsKey("sortNo"));
         assertTrue(configuredData.getItems().isEmpty());
         Map<String, Object> defaults = saved.get(2).getComponent().getConfig();
+        assertEquals("service_after_sales_title", defaults.get("titleKey"));
         assertEquals(true, defaults.get("visible"));
         assertEquals(5000, defaults.get("radiusMeters"));
         assertEquals(Map.of("type", "NONE"), defaults.get("imageTarget"));
@@ -1119,7 +1130,8 @@ class ServicePageFlowIT {
         assertEquals("SERVICE_AFTER_SALES", previewComponents.get(1).get("type"));
         assertEquals(8000, previewComponents.get(1).get("radiusMeters"));
         assertEquals("https://assets.example/after-sales.png", previewComponents.get(1).get("imageUrl"));
-        assertFalse(previewComponents.get(1).containsKey("titleKey"));
+        assertEquals("", previewComponents.get(1).get("titleKey"));
+        assertEquals("service_after_sales_title", previewComponents.get(2).get("titleKey"));
         assertFalse(previewComponents.get(1).containsKey("items"));
         assertFalse(previewComponents.get(1).containsKey("conditions"));
         assertFalse(previewComponents.get(1).containsKey("targeting"));
@@ -1168,20 +1180,29 @@ class ServicePageFlowIT {
                         .value("D001"))
                 .andExpect(jsonPath("$.data.components[1].bookingTarget.type").value("NATIVE"))
                 .andExpect(jsonPath("$.data.components[1].moreTarget.type").value("NONE"))
-                .andExpect(jsonPath("$.data.components[1].titleKey").doesNotExist())
+                .andExpect(jsonPath("$.data.components[1].titleKey").value(""))
                 .andExpect(jsonPath("$.data.components[1].items").doesNotExist())
                 .andExpect(jsonPath("$.data.components[1].conditions").doesNotExist())
                 .andExpect(jsonPath("$.data.targeting").doesNotExist())
+                .andExpect(jsonPath("$.data.components[2].titleKey")
+                        .value("service_after_sales_title"))
                 .andExpect(jsonPath("$.data.components[2].radiusMeters").value(5000))
                 .andExpect(jsonPath("$.data.components[2].imageTarget.type").value("NONE"))
                 .andExpect(jsonPath("$.data.components[2].imageUrl")
                         .value("https://assets.example/after-sales-2.png"));
+        // 旧发布版本兼容：模拟库中历史 config_json 缺 titleKey，无需迁移/重新发布仍默认下发
+        jdbcTemplate.update("UPDATE cms_service_page_component SET config_json ="
+                + " JSON_REMOVE(config_json, '$.titleKey') WHERE page_id = ? AND sort_no = 50",
+                v1.getPageId());
         mockMvc.perform(get("/api/mobile/service/v1/pages/current")
                         .header("If-None-Match", "\"" + v1.getPageId() + "\""))
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("ETag"))
                 .andExpect(jsonPath("$.data.releaseId").value(v1.getPageId()))
-                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(8000));
+                .andExpect(jsonPath("$.data.components[1].radiusMeters").value(8000))
+                .andExpect(jsonPath("$.data.components[1].titleKey").value(""))
+                .andExpect(jsonPath("$.data.components[2].titleKey")
+                        .value("service_after_sales_title"));
 
         // 历史快照详情 + 复制为草稿（新 componentId、保留配置与空条目、不改历史/当前指针）
         ServicePageData releaseDetail = pageAppService.releaseDetail(v1.getPageId());
@@ -1193,6 +1214,7 @@ class ServicePageFlowIT {
         List<ServiceComponentData> copiedContent = contentService.load(copied.getPage().getPageId());
         assertEquals(3, copiedContent.size());
         assertEquals(8000, copiedContent.get(1).getComponent().getConfig().get("radiusMeters"));
+        assertEquals("", copiedContent.get(1).getComponent().getConfig().get("titleKey"));
         assertEquals(Map.of("type", "H5", "url", h5Url),
                 copiedContent.get(1).getComponent().getConfig().get("imageTarget"));
         assertTrue(copiedContent.get(1).getItems().isEmpty());
@@ -1230,6 +1252,7 @@ class ServicePageFlowIT {
         ServicePageView afterRollback = mobileQueryAppService.current(Map.of());
         assertEquals(v3.getPageId(), afterRollback.getReleaseId());
         Map<String, Object> rollbackAfterSales = components(afterRollback.toView()).get(1);
+        assertEquals("", rollbackAfterSales.get("titleKey"));
         assertEquals(8000, rollbackAfterSales.get("radiusMeters"));
         assertEquals(Map.of("type", "H5", "url", h5Url), rollbackAfterSales.get("imageTarget"));
         assertEquals(Map.of("type", "NATIVE", "routeCode", "service.aftersales.store",

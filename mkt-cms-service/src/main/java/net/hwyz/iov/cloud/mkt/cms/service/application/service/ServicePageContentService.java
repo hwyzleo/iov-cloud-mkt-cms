@@ -116,7 +116,9 @@ public class ServicePageContentService {
                     .type(component.getComponentType() == null ? null : component.getComponentType().name())
                     .componentId(component.getComponentId())
                     .sortNo(component.getSortNo())
-                    .titleKey(afterSales ? null : configText(config, "titleKey"))
+                    .titleKey(afterSales
+                            ? ServiceAfterSalesRules.titleKeyForView(config.get("titleKey"))
+                            : configText(config, "titleKey"))
                     .style(energy || afterSales ? null : configText(config, "style"))
                     .columns(component.getComponentType() == null || energy || afterSales ? null
                             : configInteger(config, "columns",

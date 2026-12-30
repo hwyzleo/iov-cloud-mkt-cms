@@ -103,7 +103,9 @@ public class ServiceComponentView {
         view.put("type", type);
         view.put("sortNo", sortNo);
         if ("SERVICE_AFTER_SALES".equals(type)) {
-            // MKT-CMS-DSN-CR-016 §6：组件层平铺字段、零条目无 items，不输出 titleKey/conditions/targeting
+            // MKT-CMS-DSN-CR-016 §13：平铺输出可配置 titleKey（缺省/null 默认，显式空串隐藏），
+            // 零条目无 items，不输出 conditions/targeting
+            view.put("titleKey", ServiceAfterSalesRules.titleKeyForView(titleKey));
             view.put("imageUrl", imageUrl);
             view.put("visible", visible);
             view.put("radiusMeters", radiusMeters == null

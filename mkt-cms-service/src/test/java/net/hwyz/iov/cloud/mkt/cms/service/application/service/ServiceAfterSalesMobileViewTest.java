@@ -40,7 +40,7 @@ class ServiceAfterSalesMobileViewTest {
     private static final String IMAGE_URL = "https://assets.example/after-sales.png";
 
     @Test
-    @DisplayName("平铺字段完整有序、无 titleKey/items/conditions/targeting；visible=条件求值 && 配置开关")
+    @DisplayName("平铺字段完整有序、含 titleKey 且无 items/conditions/targeting；visible=条件求值 && 配置开关")
     void 平铺字段与条件求值() {
         ServicePageRepository repository = mock(ServicePageRepository.class);
         ServicePageContentService contentService = new ServicePageContentService(repository);
@@ -68,8 +68,9 @@ class ServiceAfterSalesMobileViewTest {
         assertEquals(IMAGE_URL, miss.get("imageUrl"));
         assertEquals(false, miss.get("visible"), "未命中服务端定向条件时 visible=false");
         assertEquals(5000, miss.get("radiusMeters"));
-        assertEquals(List.of("componentId", "type", "sortNo", "imageUrl", "visible", "radiusMeters",
-                "imageTarget", "storeTarget", "bookingTarget", "moreTarget"),
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, miss.get("titleKey"));
+        assertEquals(List.of("componentId", "type", "sortNo", "titleKey", "imageUrl", "visible",
+                "radiusMeters", "imageTarget", "storeTarget", "bookingTarget", "moreTarget"),
                 List.copyOf(miss.keySet()));
         assertEquals(Map.of("type", "H5", "url", "https://h5.example/after-sales/image"),
                 miss.get("imageTarget"));
@@ -83,7 +84,6 @@ class ServiceAfterSalesMobileViewTest {
         assertEquals(List.of("type"),
                 List.copyOf(targetMap(miss.get("bookingTarget")).keySet()));
         assertEquals(Map.of("type", "NONE"), miss.get("moreTarget"));
-        assertFalse(miss.containsKey("titleKey"));
         assertFalse(miss.containsKey("items"));
         assertFalse(miss.containsKey("conditions"));
         assertFalse(miss.containsKey("targeting"));
@@ -93,7 +93,7 @@ class ServiceAfterSalesMobileViewTest {
         assertFalse(miss.containsKey("onlyAvailable"));
         assertFalse(miss.containsKey("sourceScope"));
         String json = ServiceJson.write(miss);
-        assertFalse(json.contains("titleKey"));
+        assertTrue(json.contains("\"titleKey\":\"service_after_sales_title\""));
         assertFalse(json.contains("conditions"));
         assertFalse(json.contains("targeting"));
         assertFalse(json.contains("items"));
@@ -138,7 +138,7 @@ class ServiceAfterSalesMobileViewTest {
         assertEquals(IMAGE_URL, component.get("imageUrl"));
         assertEquals(8000, component.get("radiusMeters"));
         assertEquals(true, component.get("visible"));
-        assertFalse(component.containsKey("titleKey"));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, component.get("titleKey"));
         assertFalse(component.containsKey("items"));
         String json = ServiceJson.write(view);
         assertFalse(json.contains("conditions"));
@@ -165,7 +165,7 @@ class ServiceAfterSalesMobileViewTest {
         assertEquals(Map.of("type", "NONE"), component.get("storeTarget"));
         assertEquals(Map.of("type", "NONE"), component.get("bookingTarget"));
         assertEquals(Map.of("type", "NONE"), component.get("moreTarget"));
-        assertFalse(component.containsKey("titleKey"));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, component.get("titleKey"));
         assertFalse(component.containsKey("items"));
         assertFalse(component.containsKey("conditions"));
         assertFalse(component.containsKey("targeting"));
@@ -212,6 +212,71 @@ class ServiceAfterSalesMobileViewTest {
     }
 
     @Test
+    @DisplayName("标题兼容：旧配置缺字段/null 默认显示；显式空串/空白输出 \"\"；合法值原样；预览同构")
+    void 标题兼容读取与预览() {
+        ServicePageContentService contentService = new ServicePageContentService(mock(ServicePageRepository.class));
+
+        // 旧持久化配置缺 titleKey 字段（模拟库中旧发布版本 config_json）
+        Map<String, Object> legacyMissing = afterSalesConfig(true, 5000,
+                Map.of("type", "NONE"), Map.of("type", "NONE"),
+                Map.of("type", "NONE"), Map.of("type", "NONE"));
+        assertFalse(legacyMissing.containsKey("titleKey"));
+        Map<String, Object> legacyView = viewOf(contentService, legacyMissing, false);
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, legacyView.get("titleKey"));
+
+        // 值为 null 同样按默认显示
+        Map<String, Object> legacyNull = new LinkedHashMap<>(legacyMissing);
+        legacyNull.put("titleKey", null);
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                viewOf(contentService, legacyNull, false).get("titleKey"));
+
+        // 显式空串 / 空白 -> 输出空串（隐藏标题，字段仍存在）
+        for (String blank : List.of("", "   ")) {
+            Map<String, Object> config = new LinkedHashMap<>(legacyMissing);
+            config.put("titleKey", blank);
+            Map<String, Object> view = viewOf(contentService, config, false);
+            assertTrue(view.containsKey("titleKey"));
+            assertEquals("", view.get("titleKey"));
+            Map<String, Object> preview = viewOf(contentService, config, true);
+            assertTrue(preview.containsKey("titleKey"));
+            assertEquals("", preview.get("titleKey"));
+        }
+
+        // 合法值原样输出
+        Map<String, Object> explicit = new LinkedHashMap<>(legacyMissing);
+        explicit.put("titleKey", ServiceAfterSalesRules.TITLE_KEY);
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                viewOf(contentService, explicit, false).get("titleKey"));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                viewOf(contentService, explicit, true).get("titleKey"));
+
+        // 未知脏数据读取容错回退默认，不输出未知 key
+        Map<String, Object> dirty = new LinkedHashMap<>(legacyMissing);
+        dirty.put("titleKey", "foo");
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, viewOf(contentService, dirty, false).get("titleKey"));
+        Map<String, Object> dirtyType = new LinkedHashMap<>(legacyMissing);
+        dirtyType.put("titleKey", 123);
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                viewOf(contentService, dirtyType, false).get("titleKey"));
+    }
+
+    @Test
+    @DisplayName("titleKeyForView 兼容口径：缺字段/null 默认，空白空串，合法/未知/非字符串收敛")
+    void titleKeyForView口径() {
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, ServiceAfterSalesRules.titleKeyForView(null));
+        assertEquals("", ServiceAfterSalesRules.titleKeyForView(""));
+        assertEquals("", ServiceAfterSalesRules.titleKeyForView("   "));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                ServiceAfterSalesRules.titleKeyForView("service_after_sales_title"));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                ServiceAfterSalesRules.titleKeyForView(" service_after_sales_title "));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, ServiceAfterSalesRules.titleKeyForView("foo"));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, ServiceAfterSalesRules.titleKeyForView(123));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY,
+                ServiceAfterSalesRules.titleKeyForView(Map.of("key", "service_after_sales_title")));
+    }
+
+    @Test
     @DisplayName("双向兼容：含售后组件时既有组件正常；旧配置无售后组件时其他组件正常；能源输出不变")
     void 双向兼容夹具() {
         ServicePageContentService contentService = new ServicePageContentService(mock(ServicePageRepository.class));
@@ -234,7 +299,7 @@ class ServiceAfterSalesMobileViewTest {
                         Map.of("type", "NONE"), Map.of("type", "NONE")))
                 .conditions(List.of()).build();
 
-        // 新配置含 SERVICE_AFTER_SALES：其他已知组件正常，售后组件平铺无 items/titleKey
+        // 新配置含 SERVICE_AFTER_SALES：其他已知组件正常，售后组件平铺含 titleKey 且无 items
         List<Map<String, Object>> newComponents = components(contentService.toPageView(release("sr_1"),
                 List.of(new ServiceComponentData(grid, List.of(gridItem)),
                         new ServiceComponentData(afterSales, List.of())),
@@ -247,8 +312,8 @@ class ServiceAfterSalesMobileViewTest {
         assertEquals(1, ((List<?>) newComponents.get(0).get("items")).size());
         assertEquals("SERVICE_AFTER_SALES", newComponents.get(1).get("type"));
         assertEquals(50000, newComponents.get(1).get("radiusMeters"));
+        assertEquals(ServiceAfterSalesRules.TITLE_KEY, newComponents.get(1).get("titleKey"));
         assertFalse(newComponents.get(1).containsKey("items"));
-        assertFalse(newComponents.get(1).containsKey("titleKey"));
 
         // 旧配置（无 SERVICE_AFTER_SALES）：其他已知组件行为不变
         List<Map<String, Object>> oldComponents = components(contentService.toPageView(release("sr_old"),
@@ -286,6 +351,17 @@ class ServiceAfterSalesMobileViewTest {
         assertFalse(energyView.containsKey("storeTarget"));
         assertFalse(energyView.containsKey("bookingTarget"));
         assertFalse(energyView.containsKey("items"));
+    }
+
+    private Map<String, Object> viewOf(ServicePageContentService contentService,
+                                       Map<String, Object> config, boolean preview) {
+        ServicePageComponent afterSales = ServicePageComponent.builder()
+                .componentId("sc_after_sales").pageId(preview ? "sp_1" : "sr_1")
+                .componentType(ServiceComponentType.SERVICE_AFTER_SALES).sortNo(40)
+                .config(config).conditions(List.of()).build();
+        return components(contentService.toPageView(release(preview ? "sp_1" : "sr_1"),
+                List.of(new ServiceComponentData(afterSales, List.of())),
+                ServiceTargetingContext.empty(), preview).toView()).get(0);
     }
 
     @SuppressWarnings("unchecked")

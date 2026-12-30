@@ -101,6 +101,7 @@ class ServicePublishTxServiceTest {
     @DisplayName("立即发布：二次校验通过、物化售后配置与空 items、切换指针并写审计")
     void 立即发布物化售后组件配置() {
         Map<String, Object> afterSalesConfig = new LinkedHashMap<>();
+        afterSalesConfig.put("titleKey", "");
         afterSalesConfig.put("imageUrl", IMAGE_URL);
         afterSalesConfig.put("visible", false);
         afterSalesConfig.put("radiusMeters", 8000);
@@ -136,6 +137,7 @@ class ServicePublishTxServiceTest {
                 .findFirst().orElseThrow();
         assertEquals(release.getPageId(), afterSales.getPageId());
         assertEquals(40, afterSales.getSortNo());
+        assertEquals("", afterSales.getConfig().get("titleKey"));
         assertEquals(afterSalesConfig.get("imageUrl"), afterSales.getConfig().get("imageUrl"));
         assertEquals(false, afterSales.getConfig().get("visible"));
         assertEquals(8000, afterSales.getConfig().get("radiusMeters"));
@@ -179,6 +181,7 @@ class ServicePublishTxServiceTest {
         ServicePageComponent afterSales = componentCaptor.getAllValues().stream()
                 .filter(c -> c.getComponentType() == ServiceComponentType.SERVICE_AFTER_SALES)
                 .findFirst().orElseThrow();
+        assertEquals("service_after_sales_title", afterSales.getConfig().get("titleKey"));
         assertEquals(5000, afterSales.getConfig().get("radiusMeters"));
         assertEquals(true, afterSales.getConfig().get("visible"));
         assertEquals(Map.of("type", "NONE"), afterSales.getConfig().get("imageTarget"));
@@ -194,6 +197,7 @@ class ServicePublishTxServiceTest {
                 .filter(c -> c.getComponent().getComponentType() == ServiceComponentType.SERVICE_AFTER_SALES)
                 .findFirst().orElseThrow();
         Map<String, Object> corruptConfig = new LinkedHashMap<>(storedAfterSales.getComponent().getConfig());
+        corruptConfig.put("titleKey", "foo");
         corruptConfig.put("imageUrl", "http://assets.example/bad.png");
         corruptConfig.put("sortNo", 40);
         ServiceComponentData corrupt = new ServiceComponentData(
